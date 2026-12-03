@@ -29,7 +29,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Chaitanya Guardian"
+        android:label="@string/app_name"
         android:usesCleartextTraffic="true">
 
         <activity
