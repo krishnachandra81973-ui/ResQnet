@@ -614,6 +614,8 @@ function syncAndroidBridge(wakePhrase, circle1, circle2) {
         normalizePhoneInput(circle1),
         normalizePhoneInput(circle2)
       );
+      setPermStatus($('perm-mic-status'), 'Granted (Android Service)');
+      savePermission('mic', 'Granted (Android Service)');
     }
   } catch (_) {}
 }

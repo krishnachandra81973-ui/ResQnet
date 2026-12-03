@@ -126,6 +126,9 @@ class MainActivity : Activity() {
                 putString(ChaitanyaWakeService.KEY_CIRCLE2_PHONE, circle2Phone?.trim() ?: "")
                 apply()
             }
+            if (hasCorePermissions()) {
+                startWakeService()
+            }
         }
     }
 

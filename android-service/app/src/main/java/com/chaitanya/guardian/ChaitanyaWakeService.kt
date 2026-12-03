@@ -225,13 +225,33 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
                 startVoskRecognition(model)
             },
             { _ ->
-                stopSelf()
+                // Retry once after 2 seconds if storage unpack had a transient issue
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    if (!isListening.get()) {
+                        try {
+                            StorageService.unpack(
+                                this,
+                                "model-en-us",
+                                "model",
+                                { m ->
+                                    voskModel = m
+                                    startVoskRecognition(m)
+                                },
+                                { _ -> stopSelf() }
+                            )
+                        } catch (_: Exception) {
+                            stopSelf()
+                        }
+                    }
+                }, 2000L)
             }
         )
     }
 
     private fun startVoskRecognition(model: Model) {
         try {
+            speechService?.stop()
+            speechService?.shutdown()
             val recognizer = Recognizer(model, SAMPLE_RATE)
             speechService = SpeechService(recognizer, SAMPLE_RATE).apply {
                 startListening(this@ChaitanyaWakeService)
@@ -239,6 +259,9 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
             isListening.set(true)
         } catch (_: IOException) {
             isListening.set(false)
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                voskModel?.let { startVoskRecognition(it) }
+            }, 1500L)
         }
     }
 
