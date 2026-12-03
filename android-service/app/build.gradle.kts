@@ -36,6 +36,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
+    // Silent offline in-RAM keyword spotting (zero mic start/stop beep)
+    implementation("com.alphacephei:vosk-android:0.3.47")
+
     // Silent GPS fetch on wake-phrase match
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
