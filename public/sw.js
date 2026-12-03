@@ -1,9 +1,9 @@
-const CACHE_NAME = 'chaitanya-pwa-v1';
+const CACHE_NAME = 'chaitanya-v6';
 const CORE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/js/app.js',
+  '/js/app.js?v=6',
   '/js/crypto.js',
   '/js/edgeEngine.js',
   '/js/map.js',

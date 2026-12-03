@@ -1,22 +1,21 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#160712" />
+  <meta name="theme-color" content="#fdf2f8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
-  <title>Chaitanya — Digital Guardian</title>
+  <title>Chaitanya — Zero-Trace Digital Guardian</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     tailwind.config = {
-      darkMode: 'class',
       theme: {
         extend: {
           fontFamily: {
@@ -29,64 +28,80 @@
   </script>
   <style>
     body {
-      background: radial-gradient(circle at 12% 10%, rgba(236, 72, 153, 0.16), transparent 38%),
-                  radial-gradient(circle at 88% 18%, rgba(244, 63, 94, 0.14), transparent 42%),
-                  radial-gradient(circle at 50% 95%, rgba(244, 114, 182, 0.10), transparent 44%),
-                  linear-gradient(160deg, #160712 0%, #1d0818 50%, #240a1d 100%);
+      background: radial-gradient(circle at 10% 8%, rgba(244, 114, 182, 0.22), transparent 38%),
+                  radial-gradient(circle at 90% 15%, rgba(251, 113, 133, 0.18), transparent 40%),
+                  radial-gradient(circle at 50% 92%, rgba(236, 72, 153, 0.14), transparent 45%),
+                  linear-gradient(160deg, #fff5f8 0%, #fce7f3 50%, #fdf2f8 100%);
       background-attachment: fixed;
-      color: #fce7f3;
+      color: #1e1020;
       font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
     }
     .glass-card {
-      background: linear-gradient(180deg, rgba(236, 72, 153, 0.08) 0%, rgba(244, 63, 94, 0.03) 100%);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      border: 1px solid rgba(244, 114, 182, 0.22);
-      box-shadow: 0 22px 55px -15px rgba(15, 3, 12, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(251, 207, 232, 0.9);
+      box-shadow: 0 18px 42px -12px rgba(236, 72, 153, 0.14), 0 4px 12px rgba(244, 114, 182, 0.08);
     }
     .glass-sub {
-      background: rgba(20, 6, 17, 0.65);
-      border: 1px solid rgba(244, 114, 182, 0.14);
+      background: rgba(253, 242, 248, 0.9);
+      border: 1px solid rgba(249, 168, 212, 0.55);
     }
     .phone-bezel {
       background: linear-gradient(145deg, #2d1426 0%, #10040d 50%, #2d1426 100%);
-      box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(244, 114, 182, 0.22), inset 0 0 2px rgba(255, 255, 255, 0.15);
+      box-shadow: 0 30px 70px -15px rgba(131, 24, 67, 0.35), 0 0 0 1px rgba(244, 114, 182, 0.35), inset 0 0 2px rgba(255, 255, 255, 0.2);
+    }
+    .perspective-stage {
+      perspective: 1200px;
+    }
+    .preserve-3d {
+      transform-style: preserve-3d;
+      transition: transform 0.18s ease-out;
+    }
+    .scroll-3d-card {
+      transform: perspective(1000px) rotateX(6deg) translateY(16px) scale(0.97);
+      opacity: 0.78;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease;
+    }
+    .scroll-3d-card.in-view {
+      transform: perspective(1000px) rotateX(0deg) translateY(0px) scale(1);
+      opacity: 1;
     }
     .scrollbar-thin::-webkit-scrollbar {
       width: 5px;
       height: 5px;
     }
     .scrollbar-thin::-webkit-scrollbar-track {
-      background: rgba(36, 10, 29, 0.4);
+      background: rgba(252, 231, 243, 0.7);
     }
     .scrollbar-thin::-webkit-scrollbar-thumb {
-      background: rgba(244, 114, 182, 0.35);
+      background: rgba(236, 72, 153, 0.4);
       border-radius: 9999px;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col text-pink-50 antialiased selection:bg-pink-500/30 selection:text-pink-100">
+<body class="min-h-screen flex flex-col text-[#1e1020] antialiased selection:bg-pink-300/40 selection:text-[#1e1020]">
 
   <!-- Top Navigation -->
-  <header class="border-b border-pink-400/15 bg-[#160712]/80 backdrop-blur-xl sticky top-0 z-40">
-    <div class="max-w-5xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[68px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+  <header class="border-b border-pink-200/80 bg-white/80 backdrop-blur-xl sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[68px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
       <div class="flex items-center gap-2.5 sm:gap-3">
-        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-pink-500 via-rose-500 to-fuchsia-600 flex items-center justify-center shadow-lg shadow-pink-500/30 ring-1 ring-white/20 shrink-0">
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center shadow-lg shadow-pink-500/25 ring-1 ring-pink-200 shrink-0">
           <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 9-7 10-3.5-1-7-5-7-10V7l7-4z" />
           </svg>
         </div>
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-none">Chaitanya</h1>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-pink-500/15 text-pink-300 border border-pink-400/30">E2EE</span>
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-[#1e1020] leading-none">Chaitanya</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">E2EE</span>
           </div>
-          <p class="text-[10px] sm:text-[11px] text-pink-200/60 mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
+          <p class="text-[10px] sm:text-[11px] text-[#5c3556] mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
         </div>
       </div>
 
       <!-- 2 Clean Tabs -->
-      <nav class="order-3 sm:order-2 w-full sm:w-auto flex items-center bg-pink-950/40 p-1 rounded-2xl border border-pink-400/20 backdrop-blur-md" aria-label="Views">
+      <nav class="order-3 sm:order-2 w-full sm:w-auto flex items-center bg-pink-100/75 p-1 rounded-2xl border border-pink-200" aria-label="Views">
         <button data-tab="setup" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
           1. Guardian Setup
         </button>
@@ -95,60 +110,182 @@
         </button>
       </nav>
 
-      <!-- Install / Download Button -->
+      <!-- User Pill + Product Showcase + Install / Download -->
       <div class="order-2 sm:order-3 flex items-center gap-2">
-        <button id="btn-install-app" type="button" class="min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/30 text-pink-200 text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
-          <svg class="w-4 h-4 shrink-0 text-pink-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <span id="header-user-pill" class="hidden px-2.5 py-1 rounded-full text-xs font-semibold bg-pink-100 text-rose-800 border border-pink-200 whitespace-nowrap"></span>
+        <button id="btn-nav-showcase" type="button" class="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-pink-50 border border-pink-200 text-[#5c3556] text-xs font-semibold transition-all whitespace-nowrap">
+          Product Showcase
+        </button>
+        <button id="btn-install-app" type="button" class="min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20 flex items-center gap-1.5 whitespace-nowrap">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
           </svg>
-          <span>Install / Download</span>
+          <span>Install</span>
         </button>
       </div>
     </div>
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-8">
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-8">
+
+    <!-- ==================== WELCOME: 3D ANIMATED SCROLLING ADVERTISEMENT + CREATE ACCOUNT ==================== -->
+    <section id="view-welcome" class="tab-view space-y-12 pb-10">
+      <!-- Hero 3D Stage + Create Account -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <!-- Left: Headline + Create Account Form -->
+        <div class="lg:col-span-6 space-y-6">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pink-100 border border-pink-200 text-rose-700 text-xs font-semibold">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+            Silent Voice-Activated Safety Shield
+          </div>
+
+          <div class="space-y-3">
+            <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#1e1020] leading-[1.12]">
+              Speak Your Secret Phrase. <span class="bg-gradient-to-r from-pink-500 to-rose-600 bg-clip-text text-transparent">Zero Screen Trace.</span>
+            </h2>
+            <p class="text-sm sm:text-base text-[#5c3556] leading-relaxed">
+              Even when your phone is locked in your pocket, Chaitanya listens on-device in RAM, grabs your exact GPS, and dispatches <strong class="text-[#1e1020]">"help me now"</strong> + a live Google Maps link to your trusted circle.
+            </p>
+          </div>
+
+          <!-- Create Account Card -->
+          <div class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+            <div>
+              <h3 class="text-base font-bold text-[#1e1020]">Create Your Chaitanya Account</h3>
+              <p class="text-xs text-[#5c3556] mt-0.5">Enter your name and mobile number to personalize your safety shield.</p>
+            </div>
+
+            <form id="account-form" class="space-y-3.5">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-[#5c3556] mb-1">Full Name</label>
+                  <input id="account-name" type="text" required placeholder="e.g. Ananya Sharma"
+                    class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-[#5c3556] mb-1">Mobile Number</label>
+                  <input id="account-phone" type="tel" required placeholder="e.g. +91 8218163693"
+                    class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
+                </div>
+              </div>
+              <p id="account-error" class="text-xs font-semibold text-rose-600 hidden"></p>
+              <button id="btn-create-account" type="submit"
+                class="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-sm font-bold transition-all shadow-lg shadow-pink-500/25">
+                Create Account &amp; Continue
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <!-- Right: 3D Floating Shield / Phone Mockup -->
+        <div class="lg:col-span-6 perspective-stage flex justify-center py-4">
+          <div id="hero-3d-card" class="preserve-3d w-full max-w-[340px] glass-card rounded-[38px] p-6 space-y-5 relative">
+            <div class="flex items-center justify-between">
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">3D LIVE SHIELD</span>
+              <span class="text-xs font-mono text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200">0 Bytes Uploaded</span>
+            </div>
+
+            <div class="rounded-3xl bg-gradient-to-br from-pink-500 via-rose-500 to-fuchsia-600 p-6 text-white shadow-xl shadow-pink-500/25 space-y-4">
+              <div class="w-12 h-12 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center">
+                <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 9-7 10-3.5-1-7-5-7-10V7l7-4z" />
+                </svg>
+              </div>
+              <div>
+                <p class="text-xs uppercase tracking-wider text-pink-100 font-semibold">Secret Wake-Phrase</p>
+                <p class="text-lg font-extrabold mt-0.5">"Mummy aaj late ho jaungi"</p>
+              </div>
+              <div class="bg-white/15 rounded-2xl p-3 text-xs font-mono leading-relaxed">
+                help me now — Live Location: https://maps.google.com/?q=26.8467,80.9462
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-center">
+              <div class="glass-sub rounded-2xl p-3">
+                <p class="text-lg font-extrabold text-rose-600">0 ms</p>
+                <p class="text-[11px] text-[#5c3556] font-medium">Screen Popups</p>
+              </div>
+              <div class="glass-sub rounded-2xl p-3">
+                <p class="text-lg font-extrabold text-pink-600">AES-256</p>
+                <p class="text-[11px] text-[#5c3556] font-medium">Encrypted GPS</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3D Scrolling Feature Advertisement Cards -->
+      <div class="space-y-4">
+        <div class="text-center space-y-1">
+          <p class="text-xs font-bold uppercase tracking-widest text-rose-600">Why Chaitanya</p>
+          <h3 class="text-xl sm:text-2xl font-extrabold text-[#1e1020]">Built for Real-World Emergencies</h3>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-pink-100 text-rose-600 flex items-center justify-center font-bold">01</div>
+            <h4 class="text-sm font-bold text-[#1e1020]">Locked-Screen Voice Wake-Phrase</h4>
+            <p class="text-xs text-[#5c3556] leading-relaxed">Listens continuously even when your phone screen is black and locked — no button press needed.</p>
+          </div>
+          <div class="scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center font-bold">02</div>
+            <h4 class="text-sm font-bold text-[#1e1020]">Direct SIM Auto-SMS + Google Maps</h4>
+            <p class="text-xs text-[#5c3556] leading-relaxed">Dispatches "help me now" with an instant clickable Google Maps location link to Circle 1 &amp; 2.</p>
+          </div>
+          <div class="scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-pink-100 text-rose-600 flex items-center justify-center font-bold">03</div>
+            <h4 class="text-sm font-bold text-[#1e1020]">100% On-Device Privacy</h4>
+            <p class="text-xs text-[#5c3556] leading-relaxed">Audio stays strictly in volatile RAM with 0 bytes uploaded until your secret phrase is spoken.</p>
+          </div>
+          <div class="scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center font-bold">04</div>
+            <h4 class="text-sm font-bold text-[#1e1020]">Zero-Trace Covert Lock</h4>
+            <p class="text-xs text-[#5c3556] leading-relaxed">Your locked phone screen stays 100% unchanged — zero popups, zero vibrations, zero alerts.</p>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- ==================== TAB 1: GUARDIAN SETUP ==================== -->
-    <section id="view-setup" class="tab-view space-y-6">
+    <section id="view-setup" class="tab-view hidden space-y-6">
 
       <!-- Step 1: Permissions (Saved Once Granted) -->
       <div class="glass-card rounded-3xl p-5 sm:p-6">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div class="space-y-1">
             <div class="flex items-center gap-2">
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-pink-500/20 text-pink-300 border border-pink-400/30">STEP 1</span>
-              <h2 class="text-sm sm:text-base font-bold text-white tracking-tight">Grant Permissions (Saved Automatically)</h2>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">STEP 1</span>
+              <h2 class="text-sm sm:text-base font-bold text-[#1e1020] tracking-tight">Grant Permissions (Saved Automatically)</h2>
             </div>
-            <p class="text-xs text-pink-100/70">Grant Microphone &amp; Location once — your permission status is saved in your browser so you won't be asked again on reload.</p>
+            <p class="text-xs text-[#5c3556]">Grant Microphone &amp; Location once — your permission status is saved in your browser so you won't be asked again on reload.</p>
           </div>
 
           <div class="flex flex-wrap items-center gap-3">
             <!-- Mic Permission -->
             <div class="flex items-center gap-2 glass-sub px-3 py-2 rounded-2xl">
-              <button id="btn-perm-mic" type="button" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-pink-500/20 hover:bg-pink-500/30 border border-pink-400/35 text-pink-100 text-xs font-semibold transition-all flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5 text-pink-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <button id="btn-perm-mic" type="button" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-[#1e1020] text-xs font-semibold transition-all flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8" />
                 </svg>
                 Enable Microphone
               </button>
-              <span id="perm-mic-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-pink-950/80 text-pink-200/80 border border-pink-400/20">Pending</span>
+              <span id="perm-mic-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white text-[#5c3556] border border-pink-200">Pending</span>
             </div>
 
             <!-- Location Permission -->
             <div class="flex items-center gap-2 glass-sub px-3 py-2 rounded-2xl">
-              <button id="btn-perm-loc" type="button" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 text-rose-100 text-xs font-semibold transition-all flex items-center gap-1.5">
-                <svg class="w-3.5 h-3.5 text-rose-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <button id="btn-perm-loc" type="button" class="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 border border-rose-300 text-[#1e1020] text-xs font-semibold transition-all flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                 </svg>
                 Enable Location
               </button>
-              <span id="perm-loc-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-pink-950/80 text-pink-200/80 border border-pink-400/20">Pending</span>
+              <span id="perm-loc-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white text-[#5c3556] border border-pink-200">Pending</span>
             </div>
-            <span id="setup-gps-readout" class="text-[11px] font-mono text-pink-200/75 px-2.5 py-1 rounded-xl bg-pink-950/60 border border-pink-400/15">Waiting for GPS...</span>
+            <span id="setup-gps-readout" class="text-[11px] font-mono text-[#5c3556] px-2.5 py-1 rounded-xl bg-white/90 border border-pink-200">Waiting for GPS...</span>
           </div>
         </div>
       </div>
@@ -160,36 +297,36 @@
           <div class="flex items-center justify-between">
             <div>
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-pink-500/20 text-pink-300 border border-pink-400/30">STEP 2</span>
-                <h2 class="text-sm sm:text-base font-bold text-white tracking-tight">Guardian Setup</h2>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">STEP 2</span>
+                <h2 class="text-sm sm:text-base font-bold text-[#1e1020] tracking-tight">Guardian Setup</h2>
               </div>
-              <p class="text-xs text-pink-100/70 mt-1">Set your secret Wake-Phrase and trusted contacts who receive your <strong class="text-pink-200">"help me now"</strong> + Google Maps link.</p>
+              <p class="text-xs text-[#5c3556] mt-1">Set your secret Wake-Phrase and trusted contacts who receive your <strong class="text-[#1e1020]">"help me now"</strong> + Google Maps link.</p>
             </div>
-            <span id="config-save-status" class="px-2.5 py-1 rounded-full text-[11px] bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-mono hidden">Saved</span>
+            <span id="config-save-status" class="px-2.5 py-1 rounded-full text-[11px] bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono hidden">Saved</span>
           </div>
 
           <form id="config-form" class="space-y-4">
             <div>
-              <label class="block text-xs font-semibold text-pink-100/90 mb-1.5">Custom Covert Wake-Phrase</label>
+              <label class="block text-xs font-semibold text-[#5c3556] mb-1.5">Custom Covert Wake-Phrase</label>
               <input id="input-wake-phrase" type="text" value="Mummy aaj late ho jaungi"
-                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#140611]/80 border border-pink-400/20 text-sm text-white placeholder-pink-300/40 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/25 transition"
+                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition"
                 placeholder="e.g. Mummy aaj late ho jaungi" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label class="block text-xs font-semibold text-pink-100/90 mb-1.5">Circle 1 (Primary Contact)</label>
+                <label class="block text-xs font-semibold text-[#5c3556] mb-1.5">Circle 1 (Primary Contact)</label>
                 <input id="input-circle1" type="text" value="+91-9876543210"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#140611]/80 border border-pink-400/20 text-xs text-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/25 transition" />
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-xs text-[#1e1020] focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
               </div>
               <div>
-                <label class="block text-xs font-semibold text-pink-100/90 mb-1.5">Circle 2 (Secondary Contact)</label>
+                <label class="block text-xs font-semibold text-[#5c3556] mb-1.5">Circle 2 (Secondary Contact)</label>
                 <input id="input-circle2" type="text" value="+91-9123456780"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#140611]/80 border border-pink-400/20 text-xs text-white focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-500/25 transition" />
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-xs text-[#1e1020] focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
               </div>
             </div>
 
-            <button type="submit" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-pink-400/30 text-white text-xs sm:text-sm font-semibold transition-all">
+            <button type="submit" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-[#1e1020] text-xs sm:text-sm font-semibold transition-all">
               Save Wake-Phrase &amp; Circle Config
             </button>
           </form>
@@ -199,34 +336,34 @@
         <div class="lg:col-span-5 glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
           <div class="space-y-3">
             <div class="flex items-center gap-2">
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-rose-500/20 text-rose-300 border border-rose-400/30">STEP 3</span>
-              <h2 class="text-sm sm:text-base font-bold text-white tracking-tight">Voice Shield &amp; Covert Lock</h2>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-rose-100 text-rose-700 border border-rose-200">STEP 3</span>
+              <h2 class="text-sm sm:text-base font-bold text-[#1e1020] tracking-tight">Voice Shield &amp; Covert Lock</h2>
             </div>
-            <p class="text-xs text-pink-100/70 leading-relaxed">
-              Lock your screen with Voice Shield active. When you speak your saved Wake-Phrase, Chaitanya silently grabs your GPS and sends <strong class="text-pink-200">"help me now"</strong> + your Google Maps location to Circle 1 &amp; 2 — with <strong class="text-white">zero popups or alerts</strong> on your screen.
+            <p class="text-xs text-[#5c3556] leading-relaxed">
+              Lock your screen with Voice Shield active. When you speak your saved Wake-Phrase, Chaitanya silently grabs your GPS and sends <strong class="text-[#1e1020]">"help me now"</strong> + your Google Maps location to Circle 1 &amp; 2 — with <strong class="text-[#1e1020]">zero popups or alerts</strong> on your screen.
             </p>
           </div>
 
           <div class="glass-sub rounded-2xl p-3.5 space-y-1.5">
             <div class="flex items-center justify-between text-xs">
-              <span class="text-pink-200/70">Voice Shield Status</span>
-              <span id="voice-shield-status" class="font-mono font-semibold text-pink-300">Standby</span>
+              <span class="text-[#5c3556]">Voice Shield Status</span>
+              <span id="voice-shield-status" class="font-mono font-semibold text-rose-700">Standby</span>
             </div>
             <div class="flex items-center justify-between text-xs">
-              <span class="text-pink-200/70">Privacy Guarantee</span>
-              <span id="header-bytes-label" class="font-mono text-emerald-300">0 bytes uploaded</span>
+              <span class="text-[#5c3556]">Privacy Guarantee</span>
+              <span id="header-bytes-label" class="font-mono font-semibold text-emerald-700">0 bytes uploaded</span>
             </div>
           </div>
 
           <div class="space-y-2.5">
-            <button id="btn-activate-lock" type="button" class="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-600 hover:from-pink-400 hover:via-rose-400 hover:to-fuchsia-500 text-white text-xs sm:text-sm font-bold transition-all shadow-lg shadow-pink-500/30 flex items-center justify-center gap-2">
+            <button id="btn-activate-lock" type="button" class="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs sm:text-sm font-bold transition-all shadow-lg shadow-pink-500/25 flex items-center justify-center gap-2">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
               </svg>
               Activate Voice Shield &amp; Lock Screen
             </button>
 
-            <button id="btn-test-voice" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/30 text-pink-100 text-xs font-semibold transition-all">
+            <button id="btn-test-voice" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white hover:bg-pink-50 border border-pink-300 text-rose-700 text-xs font-semibold transition-all">
               Test Voice Phrase (Send "help me now" + GPS)
             </button>
           </div>
@@ -239,47 +376,47 @@
       <!-- Connection & Action Bar -->
       <div class="glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div class="flex flex-wrap items-center gap-2.5">
-          <span class="text-xs text-pink-100/80 font-semibold">Session Token:</span>
+          <span class="text-xs text-[#5c3556] font-semibold">Session Token:</span>
           <input id="guardian-token-input" type="text" placeholder="Auto-filled on SOS or paste token"
-            class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-[#140611]/80 border border-pink-400/20 text-xs font-mono text-white w-48 sm:w-56 focus:outline-none focus:border-pink-400" />
-          <button id="btn-connect-sse" type="button" class="min-h-[40px] px-4 py-2 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-400 hover:to-rose-500 text-white text-xs font-semibold transition-all shadow-lg shadow-pink-500/25">
+            class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white border border-pink-200 text-xs font-mono text-[#1e1020] w-48 sm:w-56 focus:outline-none focus:border-pink-500" />
+          <button id="btn-connect-sse" type="button" class="min-h-[40px] px-4 py-2 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20">
             Connect Live
           </button>
-          <span id="guardian-sse-status" class="text-xs font-mono text-pink-200/70">SSE: Disconnected</span>
+          <span id="guardian-sse-status" class="text-xs font-mono text-[#5c3556]">SSE: Disconnected</span>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <span id="guardian-tier-badge" class="px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-pink-950/70 text-pink-200 border border-pink-400/25">
+          <span id="guardian-tier-badge" class="px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-pink-100 text-rose-800 border border-pink-200">
             IDLE
           </span>
-          <button id="btn-guardian-checkin" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-pink-500/15 hover:bg-pink-500/25 border border-pink-400/30 text-pink-100 text-xs font-semibold transition-all">
+          <button id="btn-guardian-checkin" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white hover:bg-pink-50 border border-pink-200 text-[#1e1020] text-xs font-semibold transition-all">
             Disguised Check-In
           </button>
-          <button id="btn-guardian-tier3" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-all shadow-lg shadow-rose-500/25">
+          <button id="btn-guardian-tier3" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-rose-500/20">
             Escalate Tier 3
           </button>
-          <button id="btn-guardian-disarm" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-200 text-xs font-semibold transition-all">
+          <button id="btn-guardian-disarm" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 text-xs font-semibold transition-all">
             Disarm
           </button>
         </div>
       </div>
 
       <!-- Sent Emergency Message Banner -->
-      <div class="glass-card rounded-3xl p-5 border-rose-400/30 space-y-2">
+      <div class="glass-card rounded-3xl p-5 border-rose-200 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-pink-300">Sent Emergency Message (to Circle 1 &amp; 2)</span>
-          <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-pink-500/15 text-pink-200 border border-pink-400/25">AES-GCM E2EE Verified</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-rose-700">Sent Emergency Message (to Circle 1 &amp; 2)</span>
+          <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-pink-100 text-rose-700 border border-pink-200">AES-GCM E2EE Verified</span>
         </div>
-        <div id="sent-emergency-message" class="glass-sub rounded-2xl p-3.5 text-xs sm:text-sm font-mono text-white break-all">
+        <div id="sent-emergency-message" class="glass-sub rounded-2xl p-3.5 text-xs sm:text-sm font-mono text-[#1e1020] break-all">
           Waiting for Wake-Phrase trigger... When triggered, contacts receive: "help me now — Live Location: https://www.google.com/maps?q=..."
         </div>
         <div class="flex flex-wrap items-center gap-2.5 pt-1">
           <a id="btn-whatsapp-fallback" href="#" target="_blank" rel="noopener noreferrer"
-            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-xs font-semibold transition flex items-center gap-1.5">
+            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 text-xs font-semibold transition flex items-center gap-1.5">
             Send via WhatsApp Now
           </a>
           <a id="btn-sms-fallback" href="#"
-            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-pink-500/20 hover:bg-pink-500/30 border border-pink-400/35 text-pink-100 text-xs font-semibold transition flex items-center gap-1.5">
+            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-rose-900 text-xs font-semibold transition flex items-center gap-1.5">
             Send via SMS Now
           </a>
         </div>
@@ -291,15 +428,15 @@
         <div class="lg:col-span-7 glass-card rounded-3xl p-5 flex flex-col space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-bold text-white">Live Google Map Location</h2>
-              <p id="guardian-gps-readout" class="text-xs font-mono text-pink-200/70 mt-0.5">Waiting for live GPS...</p>
+              <h2 class="text-sm font-bold text-[#1e1020]">Live Google Map Location</h2>
+              <p id="guardian-gps-readout" class="text-xs font-mono text-[#5c3556] mt-0.5">Waiting for live GPS...</p>
             </div>
             <a id="google-maps-link" href="https://www.google.com/maps?q=28.6139,77.2090" target="_blank" rel="noopener noreferrer"
-              class="min-h-[36px] px-3 py-1.5 rounded-xl bg-pink-500/20 hover:bg-pink-500/30 border border-pink-400/30 text-pink-100 text-xs font-semibold transition flex items-center gap-1.5">
+              class="min-h-[36px] px-3 py-1.5 rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-rose-800 text-xs font-semibold transition flex items-center gap-1.5">
               Open in Google Maps
             </a>
           </div>
-          <div class="w-full h-80 sm:h-96 rounded-2xl overflow-hidden border border-pink-400/20 bg-[#140611]">
+          <div class="w-full h-80 sm:h-96 rounded-2xl overflow-hidden border border-pink-200 bg-white">
             <iframe
               id="google-map-iframe"
               title="Chaitanya Live Google Map"
@@ -314,11 +451,11 @@
         <!-- Server Ghost Dispatch Feed -->
         <div class="lg:col-span-5 glass-card rounded-3xl p-5 flex flex-col">
           <div class="flex items-center justify-between mb-3">
-            <h3 class="text-xs font-bold text-pink-200 uppercase tracking-wider">Server Ghost Dispatch Feed</h3>
-            <span class="text-[10px] font-mono text-pink-300 bg-pink-500/15 px-2 py-0.5 rounded-full border border-pink-400/25">0 trace on victim phone</span>
+            <h3 class="text-xs font-bold text-rose-700 uppercase tracking-wider">Server Ghost Dispatch Feed</h3>
+            <span class="text-[10px] font-mono text-rose-700 bg-pink-100 px-2 py-0.5 rounded-full border border-pink-200">0 trace on victim phone</span>
           </div>
           <div id="guardian-dispatch-feed" class="space-y-2.5 max-h-96 overflow-y-auto scrollbar-thin text-xs">
-            <p class="text-pink-200/50 font-mono">Waiting for server dispatch events...</p>
+            <p class="text-[#5c3556] font-mono">Waiting for server dispatch events...</p>
           </div>
         </div>
       </div>
@@ -327,7 +464,7 @@
 
   <!-- ==================== FULL-SCREEN COVERT LOCKED OVERLAY ==================== -->
   <!-- Realistic smartphone lock bezel; stays 100% visually unchanged when wake-phrase triggers! -->
-  <div id="covert-lock-overlay" class="fixed inset-0 z-50 bg-[#0d040b]/95 backdrop-blur-xl hidden items-center justify-center p-3 sm:p-4 select-none">
+  <div id="covert-lock-overlay" class="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl hidden items-center justify-center p-3 sm:p-4 select-none">
     <div class="phone-bezel w-full max-w-[340px] h-[88vh] max-h-[660px] rounded-[46px] sm:rounded-[50px] p-[9px] sm:p-[10px] relative">
       <div class="w-full h-full rounded-[38px] sm:rounded-[42px] bg-black overflow-hidden flex flex-col justify-between p-6 sm:p-7">
         <div class="flex items-center justify-between text-xs text-slate-400 font-medium">
@@ -358,14 +495,14 @@
   </div>
 
   <!-- ==================== INSTALL / DOWNLOAD APP MODAL ==================== -->
-  <div id="install-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-center justify-center p-4">
+  <div id="install-modal" class="fixed inset-0 z-50 bg-rose-950/40 backdrop-blur-md hidden items-center justify-center p-4">
     <div class="glass-card w-full max-w-md rounded-3xl p-6 space-y-5 relative">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 class="text-base font-bold text-white">Install or Download Chaitanya</h2>
-          <p class="text-xs text-pink-100/70 mt-1">Run Chaitanya as a standalone mobile/desktop app or install the Android background service.</p>
+          <h2 class="text-base font-bold text-[#1e1020]">Install or Download Chaitanya</h2>
+          <p class="text-xs text-[#5c3556] mt-1">Run Chaitanya as a standalone mobile/desktop app or install the Android background service.</p>
         </div>
-        <button id="btn-close-install-modal" type="button" class="min-h-[40px] min-w-[40px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-pink-400/20 text-pink-200 flex items-center justify-center" aria-label="Close modal">
+        <button id="btn-close-install-modal" type="button" class="min-h-[40px] min-w-[40px] rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-200 text-[#1e1020] flex items-center justify-center" aria-label="Close modal">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
@@ -375,13 +512,13 @@
       <!-- Option A: PWA Install -->
       <div class="glass-sub rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-pink-300 uppercase tracking-wider">Option 1: Web App (PWA)</span>
-          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">Android / iOS / Desktop</span>
+          <span class="text-xs font-bold text-rose-700 uppercase tracking-wider">Option 1: Web App (PWA)</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Android / iOS / Desktop</span>
         </div>
-        <p id="pwa-install-hint" class="text-xs text-pink-100/70 leading-relaxed">
+        <p id="pwa-install-hint" class="text-xs text-[#5c3556] leading-relaxed">
           Install directly from your browser with offline caching &amp; full-screen standalone mode. On iOS Safari: tap <strong>Share &rarr; Add to Home Screen</strong>.
         </p>
-        <button id="btn-pwa-install-confirm" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-400 hover:to-rose-500 text-white text-xs font-semibold transition-all shadow-lg shadow-pink-500/25">
+        <button id="btn-pwa-install-confirm" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-lg shadow-pink-500/20">
           Add to Home Screen / Install PWA
         </button>
       </div>
@@ -389,14 +526,14 @@
       <!-- Option B: Android Background Service Bundle -->
       <div class="glass-sub rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-fuchsia-300 uppercase tracking-wider">Option 2: Android Native Service</span>
-          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-fuchsia-500/15 text-fuchsia-300 border border-fuchsia-400/25">Screen-Off Wake</span>
+          <span class="text-xs font-bold text-pink-700 uppercase tracking-wider">Option 2: Android Native Service</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-pink-100 text-rose-700 border border-pink-200">Screen-Off Wake</span>
         </div>
-        <p class="text-xs text-pink-100/70 leading-relaxed">
-          Download the Kotlin Android Studio bundle (<code class="text-pink-200 font-mono">MainActivity.kt</code> + <code class="text-pink-200 font-mono">ChaitanyaWakeService.kt</code>) for locked-screen background voice activation.
+        <p class="text-xs text-[#5c3556] leading-relaxed">
+          Download the Kotlin Android Studio bundle (<code class="text-[#1e1020] font-mono">MainActivity.kt</code> + <code class="text-[#1e1020] font-mono">ChaitanyaWakeService.kt</code>) for locked-screen background voice activation.
         </p>
-        <a href="/downloads/chaitanya-android.zip" download="chaitanya-android.zip" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-pink-400/25 text-white text-xs font-semibold transition-all flex items-center justify-center gap-2">
-          <svg class="w-4 h-4 text-pink-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <a href="/downloads/chaitanya-android.zip" download="chaitanya-android.zip" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white hover:bg-pink-50 border border-pink-300 text-[#1e1020] text-xs font-semibold transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
           </svg>
           Download chaitanya-android.zip
@@ -405,6 +542,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=5"></script>
+  <script type="module" src="/js/app.js?v=6"></script>
 </body>
 </html>

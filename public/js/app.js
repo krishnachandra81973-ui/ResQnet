@@ -9,6 +9,7 @@ import { GoogleMapView } from './map.js';
 const PERM_STORAGE_KEY = 'chaitanya_permissions';
 const GPS_STORAGE_KEY = 'chaitanya_last_gps';
 const CONFIG_STORAGE_KEY = 'chaitanya_config';
+const ACCOUNT_STORAGE_KEY = 'chaitanya_account';
 
 // ==================== STATE ====================
 const state = {
@@ -38,15 +39,15 @@ function setTierBadge(el, tier) {
   el.textContent = tier || 'IDLE';
   const base = 'px-3 py-1.5 rounded-full text-xs font-mono font-semibold border ';
   if (tier === 'TIER_3_CRITICAL') {
-    el.className = base + 'bg-rose-500/25 text-rose-200 border-rose-400/50 animate-pulse';
+    el.className = base + 'bg-rose-600 text-white border-rose-700 animate-pulse';
   } else if (tier === 'TIER_2_ACTIVE_ESCALATION') {
-    el.className = base + 'bg-amber-500/20 text-amber-200 border-amber-400/40';
+    el.className = base + 'bg-amber-100 text-amber-900 border-amber-300';
   } else if (tier === 'TIER_1_SILENT_WATCH') {
-    el.className = base + 'bg-pink-500/20 text-pink-200 border-pink-400/40';
+    el.className = base + 'bg-pink-100 text-rose-800 border-pink-300';
   } else if (tier === 'DISARMED') {
-    el.className = base + 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40';
+    el.className = base + 'bg-emerald-100 text-emerald-800 border-emerald-300';
   } else {
-    el.className = base + 'bg-pink-950/70 text-pink-200 border-pink-400/25';
+    el.className = base + 'bg-pink-100 text-rose-800 border-pink-200';
   }
 }
 
@@ -206,13 +207,13 @@ function setPermStatus(el, stateLabel) {
   el.textContent = stateLabel;
   const base = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono border ';
   if (stateLabel.startsWith('Granted')) {
-    el.className = base + 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30';
+    el.className = base + 'bg-emerald-100 text-emerald-800 border-emerald-300';
   } else if (stateLabel.startsWith('Simulated')) {
-    el.className = base + 'bg-amber-500/15 text-amber-300 border-amber-400/30';
+    el.className = base + 'bg-amber-100 text-amber-900 border-amber-300';
   } else if (stateLabel === 'Denied') {
-    el.className = base + 'bg-rose-500/20 text-rose-300 border-rose-400/35';
+    el.className = base + 'bg-rose-100 text-rose-800 border-rose-300';
   } else {
-    el.className = base + 'bg-pink-950/80 text-pink-200/80 border-pink-400/20';
+    el.className = base + 'bg-white text-[#5c3556] border-pink-200';
   }
 }
 
@@ -253,13 +254,13 @@ const edgeEngine = new EdgeEngine({
     if ($('voice-shield-status')) {
       if (state.isArmed) {
         $('voice-shield-status').textContent = 'Silent E2EE Armed';
-        $('voice-shield-status').className = 'font-mono font-semibold text-rose-300';
+        $('voice-shield-status').className = 'font-mono font-semibold text-rose-600';
       } else if (stats.isListening) {
         $('voice-shield-status').textContent = 'Listening (On-Device)';
-        $('voice-shield-status').className = 'font-mono font-semibold text-emerald-300';
+        $('voice-shield-status').className = 'font-mono font-semibold text-emerald-700';
       } else {
         $('voice-shield-status').textContent = 'Standby';
-        $('voice-shield-status').className = 'font-mono font-semibold text-pink-300';
+        $('voice-shield-status').className = 'font-mono font-semibold text-rose-700';
       }
     }
   },
@@ -531,29 +532,29 @@ function renderDispatchFeed(dispatches) {
           const isLiveTwilio = d.deliveryMode === 'live_twilio_sms';
           const modeLabel = isLiveTwilio ? 'Live Twilio SMS' : 'Simulated Ghost Dispatch';
           const modeClass = isLiveTwilio
-            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
-            : 'bg-amber-500/15 text-amber-200 border-amber-400/25';
+            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+            : 'bg-amber-100 text-amber-900 border-amber-300';
 
           return `
         <div class="p-3 rounded-2xl glass-sub space-y-1.5">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5">
-              <span class="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-200 font-mono text-[10px] font-semibold">${d.channel}</span>
+              <span class="px-2 py-0.5 rounded-full bg-pink-100 text-rose-800 border border-pink-200 font-mono text-[10px] font-semibold">${d.channel}</span>
               <span class="px-2 py-0.5 rounded-full border font-mono text-[10px] ${modeClass}">${modeLabel}</span>
             </div>
-            <span class="text-[10px] font-mono text-pink-200/50">${formatTime(d.timestamp)}</span>
+            <span class="text-[10px] font-mono text-[#5c3556]">${formatTime(d.timestamp)}</span>
           </div>
-          <div class="text-[11px] text-pink-200 font-semibold">${d.recipient}</div>
-          <div class="text-xs text-white leading-relaxed">${msg}</div>
+          <div class="text-[11px] text-rose-700 font-semibold">${d.recipient}</div>
+          <div class="text-xs text-[#1e1020] leading-relaxed">${msg}</div>
           ${
             locUrl
-              ? `<a href="${locUrl}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] font-mono text-pink-300 hover:text-pink-200 underline break-all">${locUrl}</a>`
+              ? `<a href="${locUrl}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] font-mono text-rose-700 hover:text-rose-900 underline break-all">${locUrl}</a>`
               : ''
           }
         </div>`;
         })
         .join('')
-    : '<p class="text-pink-200/50 font-mono">Waiting for server dispatch events...</p>';
+    : '<p class="text-[#5c3556] font-mono">Waiting for server dispatch events...</p>';
 
   if ($('guardian-dispatch-feed')) $('guardian-dispatch-feed').innerHTML = html;
 }
@@ -574,9 +575,13 @@ function switchTab(tab) {
     btn.className =
       'tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ' +
       (active
-        ? 'bg-gradient-to-r from-pink-500 to-rose-600 text-white shadow-lg shadow-pink-500/25'
-        : 'text-pink-200/70 hover:text-white hover:bg-white/[0.05]');
+        ? 'bg-gradient-to-r from-pink-500 to-rose-600 text-white shadow-md shadow-pink-500/25'
+        : 'text-[#5c3556] hover:text-[#1e1020] hover:bg-white/70');
   });
+
+  if (tab === 'welcome') {
+    revealVisible3DCards();
+  }
 }
 
 // ==================== CONFIG & EVENTS ====================
@@ -640,7 +645,7 @@ function bindEvents() {
 
   window.addEventListener('hashchange', () => {
     const hash = window.location.hash.replace('#', '');
-    if (['setup', 'live'].includes(hash)) {
+    if (['welcome', 'setup', 'live'].includes(hash)) {
       switchTab(hash);
     }
   });
@@ -873,14 +878,113 @@ function initPwaAndInstallModal() {
   });
 }
 
+// ==================== ACCOUNT & 3D SCROLL ADVERTISEMENT ====================
+function loadSavedAccount() {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNT_STORAGE_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function applyAccountHeader(account) {
+  const pill = $('header-user-pill');
+  if (!pill) return;
+  if (account?.name) {
+    pill.textContent = `Hi, ${account.name.split(' ')[0]}`;
+    pill.classList.remove('hidden');
+    if ($('account-name') && !$('account-name').value) $('account-name').value = account.name;
+    if ($('account-phone') && !$('account-phone').value) $('account-phone').value = account.phone || '';
+  } else {
+    pill.classList.add('hidden');
+  }
+}
+
+function revealVisible3DCards() {
+  const cards = document.querySelectorAll('.scroll-3d-card');
+  const vh = window.innerHeight || 800;
+  cards.forEach((card) => {
+    const rect = card.getBoundingClientRect();
+    if (rect.top < vh * 0.95) {
+      card.classList.add('in-view');
+    }
+  });
+}
+
+function init3DScrollAndAccount() {
+  const heroCard = $('hero-3d-card');
+  const updateHero3D = () => {
+    if (!heroCard || state.activeTab !== 'welcome') return;
+    const scrollY = window.scrollY || 0;
+    const rotX = Math.max(-10, Math.min(10, 4 - scrollY * 0.025));
+    const rotY = Math.max(-12, Math.min(12, -6 + scrollY * 0.03));
+    const transZ = Math.min(24, scrollY * 0.06);
+    heroCard.style.transform = `perspective(1200px) rotateX(${rotX}deg) rotateY(${rotY}deg) translateZ(${transZ}px)`;
+    revealVisible3DCards();
+  };
+
+  window.addEventListener('scroll', updateHero3D, { passive: true });
+
+  if ('IntersectionObserver' in window) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) entry.target.classList.add('in-view');
+        });
+      },
+      { threshold: 0.12 }
+    );
+    document.querySelectorAll('.scroll-3d-card').forEach((el) => observer.observe(el));
+  } else {
+    revealVisible3DCards();
+  }
+
+  $('btn-nav-showcase')?.addEventListener('click', () => {
+    switchTab('welcome');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  $('account-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = $('account-name')?.value.trim() || '';
+    const phone = $('account-phone')?.value.trim() || '';
+    const errEl = $('account-error');
+
+    if (!name || !phone) {
+      if (errEl) {
+        errEl.textContent = 'Please enter both your full name and mobile number.';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
+    if (errEl) errEl.classList.add('hidden');
+
+    const account = { name, phone, createdAt: new Date().toISOString() };
+    try {
+      localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
+    } catch {}
+    applyAccountHeader(account);
+    switchTab('setup');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+}
+
 // Boot
 updateLockClocks();
 setInterval(updateLockClocks, 15000);
 loadSavedGps();
 restoreSavedPermissions();
 bindEvents();
+init3DScrollAndAccount();
 initPwaAndInstallModal();
 loadConfig();
 
+const savedAccount = loadSavedAccount();
+applyAccountHeader(savedAccount);
+
 const initialHash = window.location.hash.replace('#', '');
-switchTab(['setup', 'live'].includes(initialHash) ? initialHash : 'setup');
+if (['welcome', 'setup', 'live'].includes(initialHash)) {
+  switchTab(initialHash);
+} else {
+  switchTab(savedAccount ? 'setup' : 'welcome');
+}
