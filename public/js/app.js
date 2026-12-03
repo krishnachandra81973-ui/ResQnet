@@ -7,6 +7,8 @@ import { EdgeEngine } from './edgeEngine.js';
 import { GoogleMapView } from './map.js';
 
 const PERM_STORAGE_KEY = 'chaitanya_permissions';
+const GPS_STORAGE_KEY = 'chaitanya_last_gps';
+const CONFIG_STORAGE_KEY = 'chaitanya_config';
 
 // ==================== STATE ====================
 const state = {
@@ -15,9 +17,13 @@ const state = {
   cryptoKey: null,
   tier: 'IDLE',
   eventSource: null,
+  logsPollTimer: null,
   streamTimer: null,
   heartbeatTimer: null,
+  gpsWatchId: null,
+  wakeLock: null,
   isArmed: false,
+  lastRealGps: null,
   demoLat: 28.6139,
   demoLng: 77.2090,
 };
@@ -73,95 +79,107 @@ async function apiJson(url, options = {}) {
   return data;
 }
 
+// ==================== REAL GPS WATCHER & PERSISTENCE ====================
+function loadSavedGps() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GPS_STORAGE_KEY) || 'null');
+    if (raw && typeof raw.lat === 'number' && typeof raw.lng === 'number') {
+      state.lastRealGps = raw;
+      updateGpsReadouts(raw);
+    }
+  } catch {}
+}
+
+function saveRealGps(gps) {
+  state.lastRealGps = gps;
+  try {
+    localStorage.setItem(GPS_STORAGE_KEY, JSON.stringify(gps));
+  } catch {}
+  updateGpsReadouts(gps);
+}
+
+function updateGpsReadouts(gps) {
+  if (!gps) return;
+  const setupText = `GPS: ${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)} (±${gps.accuracy || 10}m)`;
+  if ($('setup-gps-readout')) $('setup-gps-readout').textContent = setupText;
+  if ($('guardian-gps-readout')) {
+    $('guardian-gps-readout').textContent = `Live GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${gps.accuracy || 10}m)`;
+  }
+  googleMap.updateLocation(gps.lat, gps.lng);
+}
+
 function startRealGpsWatcher() {
-  if (!navigator.geolocation || state.gpsWatchId) return;
+  if (!navigator.geolocation || state.gpsWatchId !== null) return;
   try {
     state.gpsWatchId = navigator.geolocation.watchPosition(
       (pos) => {
-        state.lastRealGps = {
+        saveRealGps({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: Math.round(pos.coords.accuracy || 10),
           timestamp: new Date().toISOString(),
-        };
-        state.demoLat = pos.coords.latitude;
-        state.demoLng = pos.coords.longitude;
+        });
       },
       () => {},
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
     );
-  } catch (_) {}
-}
-
-async function seedIpLocationIfNeeded() {
-  if (state.lastRealGps || state.ipSeeded) return;
-  state.ipSeeded = true;
-  try {
-    const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(2500) });
-    const data = await res.json();
-    if (data && data.success && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
-      state.demoLat = data.latitude;
-      state.demoLng = data.longitude;
-    }
-  } catch (_) {}
+  } catch {}
 }
 
 function getCurrentPositionOrFallback() {
-  return new Promise(async (resolve) => {
+  return new Promise((resolve) => {
+    // Never add random jitter when real GPS is already known
     if (state.lastRealGps) {
-      resolve({ ...state.lastRealGps, timestamp: new Date().toISOString() });
+      resolve({
+        lat: state.lastRealGps.lat,
+        lng: state.lastRealGps.lng,
+        accuracy: state.lastRealGps.accuracy || 10,
+        timestamp: new Date().toISOString(),
+      });
       return;
     }
 
-    const fallback = async () => {
-      await seedIpLocationIfNeeded();
-      state.demoLat += (Math.random() - 0.5) * 0.0002;
-      state.demoLng += (Math.random() - 0.5) * 0.0002;
-      return {
-        lat: Number(state.demoLat.toFixed(6)),
-        lng: Number(state.demoLng.toFixed(6)),
-        accuracy: 18,
-        timestamp: new Date().toISOString(),
-      };
-    };
+    const fallback = () => ({
+      lat: state.demoLat,
+      lng: state.demoLng,
+      accuracy: 14,
+      timestamp: new Date().toISOString(),
+    });
 
     if (!navigator.geolocation) {
-      resolve(await fallback());
+      resolve(fallback());
       return;
     }
 
     let settled = false;
-    const timer = setTimeout(async () => {
+    const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
-        resolve(await fallback());
+        resolve(fallback());
       }
-    }, 8000);
+    }, 2000);
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        const realLoc = {
+        const gps = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: Math.round(pos.coords.accuracy || 10),
           timestamp: new Date().toISOString(),
         };
-        state.lastRealGps = realLoc;
-        state.demoLat = realLoc.lat;
-        state.demoLng = realLoc.lng;
-        startRealGpsWatcher();
-        resolve(realLoc);
+        saveRealGps(gps);
+        resolve(gps);
       },
-      async () => {
+      () => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolve(await fallback());
+        resolve(fallback());
       },
-      { enableHighAccuracy: true, timeout: 7500, maximumAge: 15000 }
+      { enableHighAccuracy: true, timeout: 1800, maximumAge: 5000 }
     );
   });
 }
@@ -201,7 +219,29 @@ function setPermStatus(el, stateLabel) {
 function restoreSavedPermissions() {
   const saved = loadSavedPermissions();
   if (saved.mic) setPermStatus($('perm-mic-status'), saved.mic);
-  if (saved.loc) setPermStatus($('perm-loc-status'), saved.loc);
+  if (saved.loc) {
+    setPermStatus($('perm-loc-status'), saved.loc);
+    if (saved.loc.startsWith('Granted')) {
+      startRealGpsWatcher();
+    }
+  }
+}
+
+// ==================== WAKE LOCK (LOCKED-SCREEN VOICE) ====================
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  try {
+    state.wakeLock = await navigator.wakeLock.request('screen');
+  } catch {}
+}
+
+async function releaseWakeLock() {
+  if (state.wakeLock) {
+    try {
+      await state.wakeLock.release();
+    } catch {}
+    state.wakeLock = null;
+  }
 }
 
 // ==================== VOICE ENGINE ====================
@@ -230,18 +270,49 @@ const edgeEngine = new EdgeEngine({
   },
 });
 
+// ==================== CONFIG & FALLBACK LINKS ====================
+function buildContactsPayload() {
+  const circle1 = $('input-circle1')?.value.trim() || '';
+  const circle2 = $('input-circle2')?.value.trim() || '';
+  return {
+    circle1: circle1 ? [{ name: 'Circle 1', phone: circle1, whatsapp: circle1 }] : [],
+    circle2: circle2 ? [{ name: 'Circle 2', phone: circle2, whatsapp: circle2 }] : [],
+  };
+}
+
+function updateFallbackLinks(messageText) {
+  const primaryRaw = $('input-circle1')?.value.trim() || '';
+  const digits = primaryRaw.replace(/[^\d]/g, '');
+  const encoded = encodeURIComponent(messageText);
+
+  if ($('btn-whatsapp-fallback')) {
+    $('btn-whatsapp-fallback').href = digits
+      ? `https://wa.me/${digits}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+  }
+  if ($('btn-sms-fallback')) {
+    $('btn-sms-fallback').href = digits
+      ? `sms:${digits}?body=${encoded}`
+      : `sms:?body=${encoded}`;
+  }
+}
+
 // ==================== COVERT ARM & STREAMING ====================
 async function triggerSilentArm(source, threatScore, signals) {
   if (state.isArmed && state.token) return state.token;
 
   try {
     const gps = await getCurrentPositionOrFallback();
+    const wakePhrase = $('input-wake-phrase')?.value.trim() || edgeEngine.wakePhrase;
+    const contacts = buildContactsPayload();
 
-    // 1. Silent arming call with GPS location so server dispatches "help me now" + Google Maps link
+    // 1. Silent arming call passing contacts + wakePhrase + exact location (stateless Vercel safe)
     const res = await apiJson('/api/arm', {
       method: 'POST',
       body: JSON.stringify({
         source,
+        wakePhrase,
+        contacts,
         location: { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy },
         threatScore,
         signals,
@@ -257,19 +328,19 @@ async function triggerSilentArm(source, threatScore, signals) {
     }
 
     const mapsUrl = `https://www.google.com/maps?q=${gps.lat},${gps.lng}`;
+    const emergencyMsg = `help me now — Live Location: ${mapsUrl}`;
     if ($('sent-emergency-message')) {
-      $('sent-emergency-message').textContent = `help me now — Live Location: ${mapsUrl}`;
+      $('sent-emergency-message').textContent = emergencyMsg;
     }
-    googleMap.updateLocation(gps.lat, gps.lng);
-    if ($('guardian-gps-readout')) {
-      $('guardian-gps-readout').textContent = `Live GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${gps.accuracy}m)`;
-    }
+    updateFallbackLinks(emergencyMsg);
+    updateGpsReadouts(gps);
 
     // 2. Immediately send first AES-GCM encrypted GPS frame
     await sendEncryptedGpsFrame(threatScore, signals, gps);
 
-    // 3. Connect Guardian SSE
+    // 3. Connect Guardian SSE + 2.5s Vercel polling fallback
     connectGuardianSse(state.token);
+    startLogsPolling(state.token);
 
     // 4. Start periodic encrypted stream + heartbeat
     startVictimBackgroundLoops();
@@ -328,7 +399,22 @@ function stopVictimBackgroundLoops() {
   }
 }
 
-// ==================== GUARDIAN SSE & RENDERING ====================
+// ==================== GUARDIAN SSE, POLLING & RENDERING ====================
+function startLogsPolling(token) {
+  stopLogsPolling();
+  if (!token) return;
+  state.logsPollTimer = setInterval(() => {
+    refreshLogsAndRender(token);
+  }, 2500);
+}
+
+function stopLogsPolling() {
+  if (state.logsPollTimer) {
+    clearInterval(state.logsPollTimer);
+    state.logsPollTimer = null;
+  }
+}
+
 async function connectGuardianSse(token) {
   if (!token) return;
   if (state.eventSource) {
@@ -345,7 +431,7 @@ async function connectGuardianSse(token) {
   state.eventSource = es;
 
   if ($('guardian-sse-status')) {
-    $('guardian-sse-status').textContent = `SSE: Connected (${token.slice(0, 8)}...)`;
+    $('guardian-sse-status').textContent = `Live: Connected (${token.slice(0, 8)}...)`;
     $('guardian-sse-status').className = 'text-xs font-mono text-emerald-300';
   }
 
@@ -370,17 +456,19 @@ async function connectGuardianSse(token) {
   es.addEventListener('downgrade', () => refreshLogsAndRender(token));
   es.addEventListener('disarm', () => {
     stopVictimBackgroundLoops();
+    stopLogsPolling();
     state.isArmed = false;
     refreshLogsAndRender(token);
   });
 
   es.onerror = () => {
     if ($('guardian-sse-status')) {
-      $('guardian-sse-status').textContent = 'SSE: Reconnecting...';
-      $('guardian-sse-status').className = 'text-xs font-mono text-amber-300';
+      $('guardian-sse-status').textContent = `Polling Sync (${token.slice(0, 8)}...)`;
+      $('guardian-sse-status').className = 'text-xs font-mono text-pink-300';
     }
   };
 
+  startLogsPolling(token);
   await refreshLogsAndRender(token);
 }
 
@@ -388,9 +476,7 @@ async function handleEncryptedStreamFrame(stream) {
   if (!stream?.iv || !stream?.ciphertext || !state.cryptoKey) return;
   try {
     const gps = await decryptLocation(state.cryptoKey, stream.iv, stream.ciphertext);
-    const label = `Live GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${gps.accuracy || 12}m)`;
-    if ($('guardian-gps-readout')) $('guardian-gps-readout').textContent = label;
-    googleMap.updateLocation(gps.lat, gps.lng);
+    updateGpsReadouts(gps);
   } catch (err) {
     console.warn('AES-GCM decrypt failed:', err);
   }
@@ -401,7 +487,7 @@ async function renderFullSession(session) {
   renderDispatchFeed(session.dispatches || []);
 
   if (session.location?.lat && session.location?.lng) {
-    googleMap.updateLocation(session.location.lat, session.location.lng);
+    updateGpsReadouts(session.location);
   }
   if (Array.isArray(session.streams)) {
     for (const s of session.streams) {
@@ -415,6 +501,9 @@ async function refreshLogsAndRender(token) {
     const data = await apiJson(`/api/logs/${encodeURIComponent(token)}`);
     updateTierUI(data.tier);
     renderDispatchFeed(data.dispatches || []);
+    if (data.tier === 'DISARMED') {
+      stopLogsPolling();
+    }
   } catch (_) {}
 }
 
@@ -425,8 +514,11 @@ function updateTierUI(tier) {
 
 function renderDispatchFeed(dispatches) {
   const latestMsg = dispatches.find((d) => d.payload?.message)?.payload?.message;
-  if (latestMsg && $('sent-emergency-message')) {
-    $('sent-emergency-message').textContent = latestMsg;
+  if (latestMsg) {
+    if ($('sent-emergency-message')) {
+      $('sent-emergency-message').textContent = latestMsg;
+    }
+    updateFallbackLinks(latestMsg);
   }
 
   const html = dispatches.length
@@ -436,10 +528,19 @@ function renderDispatchFeed(dispatches) {
         .map((d) => {
           const msg = d.payload?.message || d.summary || d.tier || '';
           const locUrl = d.payload?.liveLocationUrl;
+          const isLiveTwilio = d.deliveryMode === 'live_twilio_sms';
+          const modeLabel = isLiveTwilio ? 'Live Twilio SMS' : 'Simulated Ghost Dispatch';
+          const modeClass = isLiveTwilio
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30'
+            : 'bg-amber-500/15 text-amber-200 border-amber-400/25';
+
           return `
-        <div class="p-3 rounded-2xl glass-sub space-y-1">
-          <div class="flex items-center justify-between">
-            <span class="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-200 font-mono text-[10px] font-semibold">${d.channel}</span>
+        <div class="p-3 rounded-2xl glass-sub space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-200 font-mono text-[10px] font-semibold">${d.channel}</span>
+              <span class="px-2 py-0.5 rounded-full border font-mono text-[10px] ${modeClass}">${modeLabel}</span>
+            </div>
             <span class="text-[10px] font-mono text-pink-200/50">${formatTime(d.timestamp)}</span>
           </div>
           <div class="text-[11px] text-pink-200 font-semibold">${d.recipient}</div>
@@ -492,6 +593,31 @@ function formatContactInput(contact) {
 }
 
 async function loadConfig() {
+  let hasLocalConfig = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || 'null');
+    if (saved) {
+      hasLocalConfig = true;
+      if (saved.wakePhrase) {
+        $('input-wake-phrase').value = saved.wakePhrase;
+        edgeEngine.setWakePhrase(saved.wakePhrase);
+      }
+      if (saved.circle1) $('input-circle1').value = saved.circle1;
+      if (saved.circle2) $('input-circle2').value = saved.circle2;
+
+      // Sync saved localStorage config to backend/Vercel instance
+      apiJson('/api/config', {
+        method: 'POST',
+        body: JSON.stringify({
+          wakePhrase: saved.wakePhrase,
+          contacts: buildContactsPayload(),
+        }),
+      }).catch(() => {});
+    }
+  } catch {}
+
+  if (hasLocalConfig) return;
+
   try {
     const { config } = await apiJson('/api/config');
     if (config.wakePhrase) {
@@ -558,7 +684,6 @@ function bindEvents() {
 
   $('btn-perm-loc')?.addEventListener('click', () => {
     const badge = $('perm-loc-status');
-    setPermStatus(badge, 'Checking GPS...');
     if (!navigator.geolocation) {
       setPermStatus(badge, 'Simulated (Saved)');
       savePermission('loc', 'Simulated (Saved)');
@@ -571,24 +696,22 @@ function bindEvents() {
         setPermStatus(badge, 'Simulated (Saved)');
         savePermission('loc', 'Simulated (Saved)');
       }
-    }, 8500);
+    }, 2500);
     try {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           if (!settled) {
             settled = true;
             clearTimeout(timer);
-            state.lastRealGps = {
+            setPermStatus(badge, 'Granted (Saved)');
+            savePermission('loc', 'Granted (Saved)');
+            saveRealGps({
               lat: pos.coords.latitude,
               lng: pos.coords.longitude,
               accuracy: Math.round(pos.coords.accuracy || 10),
               timestamp: new Date().toISOString(),
-            };
-            state.demoLat = pos.coords.latitude;
-            state.demoLng = pos.coords.longitude;
+            });
             startRealGpsWatcher();
-            setPermStatus(badge, 'Granted (Saved)');
-            savePermission('loc', 'Granted (Saved)');
           }
         },
         (err) => {
@@ -600,7 +723,7 @@ function bindEvents() {
             if (err?.code !== 1) savePermission('loc', label);
           }
         },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+        { enableHighAccuracy: true, timeout: 2200, maximumAge: 5000 }
       );
     } catch (_) {
       if (!settled) {
@@ -612,7 +735,7 @@ function bindEvents() {
     }
   });
 
-  // Step 2: Config save
+  // Step 2: Config save (localStorage + backend)
   $('config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const wakePhrase = $('input-wake-phrase').value.trim();
@@ -620,14 +743,18 @@ function bindEvents() {
     const circle2 = $('input-circle2').value.trim();
 
     edgeEngine.setWakePhrase(wakePhrase);
+    try {
+      localStorage.setItem(
+        CONFIG_STORAGE_KEY,
+        JSON.stringify({ wakePhrase, circle1, circle2 })
+      );
+    } catch {}
+
     await apiJson('/api/config', {
       method: 'POST',
       body: JSON.stringify({
         wakePhrase,
-        contacts: {
-          circle1: circle1 ? [{ name: 'Circle 1', phone: circle1, whatsapp: circle1 }] : [],
-          circle2: circle2 ? [{ name: 'Circle 2', phone: circle2, whatsapp: circle2 }] : [],
-        },
+        contacts: buildContactsPayload(),
       }),
     });
 
@@ -636,18 +763,20 @@ function bindEvents() {
     setTimeout(() => badge.classList.add('hidden'), 2000);
   });
 
-  // Step 3: Voice Shield & Covert Lock Screen
-  $('btn-activate-lock')?.addEventListener('click', () => {
+  // Step 3: Voice Shield & Covert Lock Screen + WakeLock
+  $('btn-activate-lock')?.addEventListener('click', async () => {
     const overlay = $('covert-lock-overlay');
     overlay.classList.remove('hidden');
     overlay.classList.add('flex');
+    await acquireWakeLock();
     if (!edgeEngine.isListening) edgeEngine.start();
   });
 
-  $('btn-unlock-screen')?.addEventListener('click', () => {
+  $('btn-unlock-screen')?.addEventListener('click', async () => {
     const overlay = $('covert-lock-overlay');
     overlay.classList.add('hidden');
     overlay.classList.remove('flex');
+    await releaseWakeLock();
   });
 
   $('btn-test-voice')?.addEventListener('click', async () => {
@@ -669,6 +798,7 @@ function bindEvents() {
       method: 'POST',
       body: JSON.stringify({ token: state.token }),
     });
+    await refreshLogsAndRender(state.token);
   });
   $('btn-guardian-tier3')?.addEventListener('click', async () => {
     if (!state.token) return;
@@ -676,6 +806,7 @@ function bindEvents() {
       method: 'POST',
       body: JSON.stringify({ token: state.token, tier: 'TIER_3_CRITICAL' }),
     });
+    await refreshLogsAndRender(state.token);
   });
   $('btn-guardian-disarm')?.addEventListener('click', async () => {
     if (!state.token) return;
@@ -683,6 +814,7 @@ function bindEvents() {
       method: 'POST',
       body: JSON.stringify({ token: state.token }),
     });
+    await refreshLogsAndRender(state.token);
   });
 }
 
@@ -744,6 +876,7 @@ function initPwaAndInstallModal() {
 // Boot
 updateLockClocks();
 setInterval(updateLockClocks, 15000);
+loadSavedGps();
 restoreSavedPermissions();
 bindEvents();
 initPwaAndInstallModal();

@@ -1,5 +1,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createApp } from '../server/index.js';
 
 async function startTestServer(options = {}) {
@@ -30,7 +33,8 @@ describe('Chaitanya Backend API Lifecycle', () => {
   before(async () => {
     ({ server, engine, baseUrl } = await startTestServer({
       heartbeatIntervalMs: 15000,
-      calmDowngradeMs: 60000
+      calmDowngradeMs: 60000,
+      storePath: null
     }));
   });
 
@@ -221,7 +225,8 @@ describe('Chaitanya Backend API Lifecycle', () => {
   it('auto-downgrades TIER_1_SILENT_WATCH to DISARMED after calm window elapses', async () => {
     const fast = await startTestServer({
       heartbeatIntervalMs: 5000,
-      calmDowngradeMs: 120
+      calmDowngradeMs: 120,
+      storePath: null
     });
 
     try {
@@ -241,6 +246,61 @@ describe('Chaitanya Backend API Lifecycle', () => {
     } finally {
       fast.engine.shutdown();
       await new Promise((r) => fast.server.close(r));
+    }
+  });
+
+  it('persists config/sessions across serverless instances and dispatches "help me now" + Google Maps URL to 8218163693', async () => {
+    const tmpStore = path.join(os.tmpdir(), `chaitanya-test-${Date.now()}.json`);
+    const instA = await startTestServer({ storePath: tmpStore });
+    const instB = await startTestServer({ storePath: tmpStore });
+
+    try {
+      // Save 8218163693 on instance A
+      const cfgRes = await api(instA.baseUrl, '/api/config', {
+        method: 'POST',
+        body: {
+          wakePhrase: 'Mummy aaj late ho jaungi',
+          contacts: {
+            circle1: [{ name: 'Primary', phone: '8218163693', whatsapp: '8218163693' }],
+            circle2: []
+          }
+        }
+      });
+      assert.equal(cfgRes.status, 200);
+
+      // Arm on instance B with pass-through contacts + real GPS location
+      const armRes = await api(instB.baseUrl, '/api/arm', {
+        method: 'POST',
+        body: {
+          source: 'wake_phrase',
+          location: { lat: 26.8467, lng: 80.9462, accuracy: 8 },
+          contacts: {
+            circle1: [{ name: 'Primary', phone: '8218163693', whatsapp: '8218163693' }],
+            circle2: []
+          }
+        }
+      });
+      assert.equal(armRes.status, 200);
+      const { token } = armRes.data;
+
+      // Read logs back from instance A (verifying /tmp store sync across instances)
+      const logsRes = await api(instA.baseUrl, `/api/logs/${token}`);
+      assert.equal(logsRes.status, 200);
+      const targetDispatch = logsRes.data.dispatches.find(
+        (d) =>
+          d.recipient === '8218163693' &&
+          typeof d.payload?.message === 'string' &&
+          d.payload.message.includes('help me now') &&
+          d.payload.message.includes('https://www.google.com/maps?q=26.8467,80.9462')
+      );
+      assert.ok(targetDispatch, 'Expected dispatch to 8218163693 with "help me now" + Google Maps URL');
+      assert.equal(targetDispatch.deliveryMode, 'simulated_dispatch');
+    } finally {
+      instA.engine.shutdown();
+      instB.engine.shutdown();
+      await new Promise((r) => instA.server.close(r));
+      await new Promise((r) => instB.server.close(r));
+      try { fs.unlinkSync(tmpStore); } catch {}
     }
   });
 });

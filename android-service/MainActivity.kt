@@ -29,7 +29,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_PERMISSIONS_CODE = 2001
-        private const val DEFAULT_WEB_URL = "http://10.0.2.2:3000"
+        private const val DEFAULT_WEB_URL = "https://chaitanya-beta-ivory.vercel.app"
     }
 
     private lateinit var webView: WebView

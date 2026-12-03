@@ -148,6 +148,7 @@
               </button>
               <span id="perm-loc-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-pink-950/80 text-pink-200/80 border border-pink-400/20">Pending</span>
             </div>
+            <span id="setup-gps-readout" class="text-[11px] font-mono text-pink-200/75 px-2.5 py-1 rounded-xl bg-pink-950/60 border border-pink-400/15">Waiting for GPS...</span>
           </div>
         </div>
       </div>
@@ -272,6 +273,16 @@
         <div id="sent-emergency-message" class="glass-sub rounded-2xl p-3.5 text-xs sm:text-sm font-mono text-white break-all">
           Waiting for Wake-Phrase trigger... When triggered, contacts receive: "help me now — Live Location: https://www.google.com/maps?q=..."
         </div>
+        <div class="flex flex-wrap items-center gap-2.5 pt-1">
+          <a id="btn-whatsapp-fallback" href="#" target="_blank" rel="noopener noreferrer"
+            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-xs font-semibold transition flex items-center gap-1.5">
+            Send via WhatsApp Now
+          </a>
+          <a id="btn-sms-fallback" href="#"
+            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-pink-500/20 hover:bg-pink-500/30 border border-pink-400/35 text-pink-100 text-xs font-semibold transition flex items-center gap-1.5">
+            Send via SMS Now
+          </a>
+        </div>
       </div>
 
       <!-- Google Map + Ghost Dispatch Feed -->
@@ -394,6 +405,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=4"></script>
+  <script type="module" src="/js/app.js?v=5"></script>
 </body>
 </html>

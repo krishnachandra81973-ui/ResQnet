@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { dispatchForTier } from './ghostDispatch.js';
 import { parseBleWitnessPayload } from './bleWitness.js';
 
@@ -14,6 +15,10 @@ const VALID_SOURCES = new Set(['wake_phrase', 'passive_fusion', 'ble_witness']);
 export function createEscalationEngine(options = {}) {
   const defaultHeartbeatMs = Number(options.heartbeatIntervalMs ?? process.env.HEARTBEAT_INTERVAL_MS ?? 15000);
   const defaultCalmMs = Number(options.calmDowngradeMs ?? process.env.CALM_DOWNGRADE_MS ?? 60000);
+  const storePath =
+    options.storePath !== undefined
+      ? options.storePath
+      : (process.env.CHAITANYA_STORE_PATH || '/tmp/chaitanya_store.json');
 
   const config = {
     wakePhrase: 'Mummy aaj late ho jaungi',
@@ -37,11 +42,61 @@ export function createEscalationEngine(options = {}) {
   /** @type {Map<string, { heartbeatTimer: any, calmTimer: any }>} */
   const timers = new Map();
 
+  function loadStore() {
+    if (!storePath) return;
+    try {
+      if (!fs.existsSync(storePath)) return;
+      const raw = fs.readFileSync(storePath, 'utf8');
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data.config && typeof data.config === 'object') {
+        if (typeof data.config.wakePhrase === 'string' && data.config.wakePhrase.trim()) {
+          config.wakePhrase = data.config.wakePhrase;
+        }
+        if (data.config.contacts && typeof data.config.contacts === 'object') {
+          if (Array.isArray(data.config.contacts.circle1)) config.contacts.circle1 = data.config.contacts.circle1;
+          if (Array.isArray(data.config.contacts.circle2)) config.contacts.circle2 = data.config.contacts.circle2;
+          if (typeof data.config.contacts.securityWebhook === 'string') {
+            config.contacts.securityWebhook = data.config.contacts.securityWebhook;
+          }
+        }
+      }
+      if (data.sessions && typeof data.sessions === 'object') {
+        sessions.clear();
+        for (const [k, v] of Object.entries(data.sessions)) {
+          sessions.set(k, v);
+        }
+      }
+    } catch {
+      // Safe fallback if /tmp store is unreadable or corrupt
+    }
+  }
+
+  function saveStore() {
+    if (!storePath) return;
+    try {
+      fs.writeFileSync(
+        storePath,
+        JSON.stringify({
+          config,
+          sessions: Object.fromEntries(sessions.entries())
+        }),
+        'utf8'
+      );
+    } catch {
+      // Safe fallback if /tmp is not writable
+    }
+  }
+
+  loadStore();
+
   function getConfig() {
+    loadStore();
     return structuredClone(config);
   }
 
   function updateConfig(patch = {}) {
+    loadStore();
     if (typeof patch.wakePhrase === 'string' && patch.wakePhrase.trim()) {
       config.wakePhrase = patch.wakePhrase.trim();
     }
@@ -62,7 +117,8 @@ export function createEscalationEngine(options = {}) {
         config.contacts.securityWebhook = patch.contacts.securityWebhook;
       }
     }
-    return getConfig();
+    saveStore();
+    return structuredClone(config);
   }
 
   function addTimeline(session, event, detail = '') {
@@ -115,6 +171,7 @@ export function createEscalationEngine(options = {}) {
           reason: 'CALM_AUTO_DOWNGRADE_60S'
         });
         clearSessionTimers(session.token);
+        saveStore();
         broadcastSse(session.token, 'downgrade', {
           token: session.token,
           tier: session.tier,
@@ -169,6 +226,7 @@ export function createEscalationEngine(options = {}) {
       clearTimeout(entry.calmTimer);
       entry.calmTimer = null;
     }
+    saveStore();
     broadcastSse(session.token, 'escalation', {
       token: session.token,
       tier: session.tier,
@@ -191,11 +249,24 @@ export function createEscalationEngine(options = {}) {
     };
   }
 
-  function armSession({ source = 'passive_fusion', threatScore = 80, signals = [], token: customToken, location = null } = {}) {
+  function armSession({
+    source = 'passive_fusion',
+    threatScore = 80,
+    signals = [],
+    token: customToken,
+    location = null,
+    contacts = null,
+    wakePhrase = null
+  } = {}) {
     if (!VALID_SOURCES.has(source)) {
       const err = new Error(`Invalid source "${source}". Expected one of: wake_phrase, passive_fusion, ble_witness`);
       err.statusCode = 400;
       throw err;
+    }
+
+    loadStore();
+    if (contacts || wakePhrase) {
+      updateConfig({ contacts, wakePhrase });
     }
 
     const token = customToken || crypto.randomBytes(16).toString('hex');
@@ -225,6 +296,7 @@ export function createEscalationEngine(options = {}) {
       location: normalizedLocation
     });
     sessions.set(token, session);
+    saveStore();
 
     startHeartbeatMonitor(session);
     resetCalmTimer(session);
@@ -242,7 +314,11 @@ export function createEscalationEngine(options = {}) {
   }
 
   function requireSession(token) {
-    const session = sessions.get(token);
+    let session = sessions.get(token);
+    if (!session) {
+      loadStore();
+      session = sessions.get(token);
+    }
     if (!session) {
       const err = new Error(`Session not found for token "${token}"`);
       err.statusCode = 404;
@@ -279,6 +355,7 @@ export function createEscalationEngine(options = {}) {
     }
 
     addTimeline(session, 'ENCRYPTED_STREAM', `AES-GCM frame received (score: ${score})`);
+    saveStore();
     broadcastSse(token, 'stream', {
       token,
       tier: session.tier,
@@ -293,6 +370,7 @@ export function createEscalationEngine(options = {}) {
     session.lastHeartbeatAt = Date.now();
     session.missedHeartbeats = 0;
     session.updatedAt = new Date().toISOString();
+    saveStore();
 
     broadcastSse(token, 'heartbeat', {
       token,
@@ -316,6 +394,8 @@ export function createEscalationEngine(options = {}) {
 
     if (count >= 2 && session.tier === TIERS.TIER_1_SILENT_WATCH) {
       transitionToTier2(session, 'HEARTBEAT_LOST_2X');
+    } else {
+      saveStore();
     }
 
     return {
@@ -335,6 +415,7 @@ export function createEscalationEngine(options = {}) {
       throw err;
     }
 
+    loadStore();
     let session = parsed.token ? sessions.get(parsed.token) : null;
     if (!session) {
       // Match by victimTokenHash prefix if an existing session matches
@@ -399,6 +480,7 @@ export function createEscalationEngine(options = {}) {
         clearTimeout(entry.calmTimer);
         entry.calmTimer = null;
       }
+      saveStore();
       broadcastSse(token, 'escalation', {
         token,
         tier: session.tier,
@@ -432,6 +514,7 @@ export function createEscalationEngine(options = {}) {
 
     session.checkIns.push(checkIn);
     addTimeline(session, 'DISGUISED_CHECKIN', disguisedText);
+    saveStore();
     broadcastSse(token, 'checkin', {
       token,
       tier: session.tier,
@@ -452,6 +535,7 @@ export function createEscalationEngine(options = {}) {
     addTimeline(session, 'DISARMED', reason);
     const dispatches = dispatchForTier(session, config, TIERS.DISARMED, { reason });
     clearSessionTimers(token);
+    saveStore();
 
     broadcastSse(token, 'disarm', {
       token,
@@ -521,6 +605,7 @@ export function createEscalationEngine(options = {}) {
   }
 
   function listSessions() {
+    loadStore();
     return Array.from(sessions.values()).map(serializeSession);
   }
 

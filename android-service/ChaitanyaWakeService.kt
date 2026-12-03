@@ -58,7 +58,7 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
         const val KEY_SERVER_URL = "server_url"
         const val KEY_SERVICE_ENABLED = "service_enabled"
         const val DEFAULT_WAKE_PHRASE = "mummy aaj late ho jaungi"
-        const val DEFAULT_SERVER_URL = "https://chaitanya.example.com"
+        const val DEFAULT_SERVER_URL = "https://chaitanya-beta-ivory.vercel.app"
 
         private const val CHANNEL_ID = "chaitanya_system_health"
         private const val NOTIFICATION_ID = 1042

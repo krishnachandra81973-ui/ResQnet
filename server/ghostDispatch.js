@@ -26,7 +26,16 @@ function normalizeContactList(list) {
     .filter(Boolean);
 }
 
+function isTwilioConfigured() {
+  return Boolean(
+    process.env.TWILIO_ACCOUNT_SID &&
+    process.env.TWILIO_AUTH_TOKEN &&
+    process.env.TWILIO_FROM_NUMBER
+  );
+}
+
 function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
+  const twilioConfigured = isTwilioConfigured();
   return {
     id: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
@@ -36,6 +45,7 @@ function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
     recipient,
     reason,
     payload,
+    deliveryMode: twilioConfigured ? 'live_twilio_sms' : 'simulated_dispatch',
     victimPhoneTrace: false,
     status: 'DISPATCHED_SERVER_SIDE'
   };
