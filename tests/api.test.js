@@ -66,13 +66,14 @@ describe('Chaitanya Backend API Lifecycle', () => {
   });
 
   it('full lifecycle: arm -> SSE stream -> heartbeat -> heartbeat loss -> Tier 2 -> checkin -> Tier 3 -> disarm', async () => {
-    // 1. Arm silently
+    // 1. Arm silently with live GPS location
     const armRes = await api(baseUrl, '/api/arm', {
       method: 'POST',
       body: {
         source: 'wake_phrase',
         threatScore: 88,
-        signals: ['wake_phrase', 'audio_spike']
+        signals: ['wake_phrase', 'audio_spike'],
+        location: { lat: 28.6139, lng: 77.2090, accuracy: 10 }
       }
     });
     assert.equal(armRes.status, 200);
@@ -82,6 +83,19 @@ describe('Chaitanya Backend API Lifecycle', () => {
     assert.ok(typeof armRes.data.token === 'string' && armRes.data.token.length >= 16);
 
     const { token } = armRes.data;
+
+    // Verify immediate Ghost Dispatch includes "help me now" + Google Maps live link
+    const initialLogs = await api(baseUrl, `/api/logs/${token}`);
+    assert.equal(initialLogs.status, 200);
+    assert.ok(
+      initialLogs.data.dispatches.some(
+        (d) =>
+          typeof d.payload?.message === 'string' &&
+          d.payload.message.includes('help me now') &&
+          d.payload.message.includes('https://www.google.com/maps?q=28.6139,77.209')
+      ),
+      'Expected Tier 1 Ghost Dispatch message to include "help me now" and Google Maps live location link'
+    );
 
     // 2. Connect SSE and verify snapshot + stream event
     const abortController = new AbortController();

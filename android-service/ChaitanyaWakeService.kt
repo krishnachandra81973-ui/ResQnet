@@ -331,9 +331,12 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
                     put("screenState", "locked_or_off")
                     put("timestamp", System.currentTimeMillis())
                     if (location != null) {
-                        put("lat", location.latitude)
-                        put("lng", location.longitude)
-                        put("accuracy", location.accuracy.toDouble())
+                        val locJson = JSONObject().apply {
+                            put("lat", location.latitude)
+                            put("lng", location.longitude)
+                            put("accuracy", location.accuracy.toDouble())
+                        }
+                        put("location", locJson)
                     }
                 }
 

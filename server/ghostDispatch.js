@@ -51,9 +51,16 @@ export function dispatchForTier(session, config, tier, context = {}) {
   const circle2 = normalizeContactList(config?.contacts?.circle2);
   const securityWebhook = config?.contacts?.securityWebhook || '';
   const dashboardUrl = `/#guardian?token=${session.token}`;
+  const loc = context.location || session.location || null;
+  const hasLoc = loc && Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng));
+  const liveLocationUrl = hasLoc ? `https://www.google.com/maps?q=${Number(loc.lat)},${Number(loc.lng)}` : null;
+  const helpNowMessage = liveLocationUrl
+    ? `help me now — Live Location: ${liveLocationUrl}`
+    : `help me now — Live encrypted feed: ${dashboardUrl}`;
 
   if (tier === 'TIER_1_SILENT_WATCH') {
-    for (const contact of circle1) {
+    const targets = [...circle1, ...circle2];
+    for (const contact of targets) {
       logs.push(
         createLogEntry({
           token: session.token,
@@ -64,7 +71,8 @@ export function dispatchForTier(session, config, tier, context = {}) {
           payload: {
             to: contact.whatsapp || contact.phone || contact.name,
             contactName: contact.name,
-            message: `[Chaitanya Silent Watch] Covert session ${session.token.slice(0, 8)} armed via ${session.source}. Live encrypted feed: ${dashboardUrl}`,
+            message: `${helpNowMessage} (Covert session ${session.token.slice(0, 8)} via ${session.source})`,
+            liveLocationUrl,
             silent: true
           }
         })
@@ -87,7 +95,8 @@ export function dispatchForTier(session, config, tier, context = {}) {
             payload: {
               to: contact.phone,
               contactName: contact.name,
-              body: `ALERT [Tier 2]: ${reason}. Immediate check-in needed.${witnessNote} Live Guardian Link: ${dashboardUrl}`
+              body: `ALERT [Tier 2]: ${helpNowMessage}. ${reason}.${witnessNote} Live Guardian Link: ${dashboardUrl}`,
+              liveLocationUrl
             }
           })
         );
@@ -103,7 +112,8 @@ export function dispatchForTier(session, config, tier, context = {}) {
             payload: {
               to: contact.whatsapp || contact.phone,
               contactName: contact.name,
-              message: `ALERT [Tier 2 - Active Escalation]: ${reason}.${witnessNote} Open Guardian Dashboard: ${dashboardUrl}`
+              message: `ALERT [Tier 2 - Active Escalation]: ${helpNowMessage}. ${reason}.${witnessNote} Open Guardian Dashboard: ${dashboardUrl}`,
+              liveLocationUrl
             }
           })
         );

@@ -4,11 +4,13 @@ import {
   decryptLocation,
 } from './crypto.js';
 import { EdgeEngine } from './edgeEngine.js';
-import { GuardianMap } from './map.js';
+import { GoogleMapView } from './map.js';
+
+const PERM_STORAGE_KEY = 'chaitanya_permissions';
 
 // ==================== STATE ====================
 const state = {
-  activeTab: 'victim',
+  activeTab: 'setup',
   token: null,
   cryptoKey: null,
   tier: 'IDLE',
@@ -16,13 +18,11 @@ const state = {
   streamTimer: null,
   heartbeatTimer: null,
   isArmed: false,
-  isPhoneSmashed: false,
   demoLat: 28.6139,
   demoLng: 77.2090,
 };
 
-const guardianMap = new GuardianMap('guardian-map');
-const demoMap = new GuardianMap('demo-map');
+const googleMap = new GoogleMapView('google-map-iframe', 'google-maps-link');
 
 // ==================== DOM HELPERS ====================
 const $ = (id) => document.getElementById(id);
@@ -30,17 +30,17 @@ const $ = (id) => document.getElementById(id);
 function setTierBadge(el, tier) {
   if (!el) return;
   el.textContent = tier || 'IDLE';
-  const base = 'px-3 py-1 rounded-full text-xs font-mono font-semibold border ';
+  const base = 'px-3 py-1.5 rounded-full text-xs font-mono font-semibold border ';
   if (tier === 'TIER_3_CRITICAL') {
-    el.className = base + 'bg-red-500/20 text-red-400 border-red-500/40 animate-pulse';
+    el.className = base + 'bg-rose-500/25 text-rose-200 border-rose-400/50 animate-pulse';
   } else if (tier === 'TIER_2_ACTIVE_ESCALATION') {
-    el.className = base + 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+    el.className = base + 'bg-amber-500/20 text-amber-200 border-amber-400/40';
   } else if (tier === 'TIER_1_SILENT_WATCH') {
-    el.className = base + 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40';
+    el.className = base + 'bg-pink-500/20 text-pink-200 border-pink-400/40';
   } else if (tier === 'DISARMED') {
-    el.className = base + 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+    el.className = base + 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40';
   } else {
-    el.className = base + 'bg-slate-800 text-slate-300 border-slate-700';
+    el.className = base + 'bg-pink-950/70 text-pink-200 border-pink-400/25';
   }
 }
 
@@ -75,22 +75,34 @@ async function apiJson(url, options = {}) {
 
 function getCurrentPositionOrFallback() {
   return new Promise((resolve) => {
-    // Slight drift for realistic live breadcrumb demo
-    state.demoLat += (Math.random() - 0.35) * 0.0007;
-    state.demoLng += (Math.random() - 0.35) * 0.0007;
+    state.demoLat += (Math.random() - 0.35) * 0.0005;
+    state.demoLng += (Math.random() - 0.35) * 0.0005;
+
+    const fallback = () => ({
+      lat: Number(state.demoLat.toFixed(6)),
+      lng: Number(state.demoLng.toFixed(6)),
+      accuracy: 14,
+      timestamp: new Date().toISOString(),
+    });
 
     if (!navigator.geolocation) {
-      resolve({
-        lat: Number(state.demoLat.toFixed(6)),
-        lng: Number(state.demoLng.toFixed(6)),
-        accuracy: 14,
-        timestamp: new Date().toISOString(),
-      });
+      resolve(fallback());
       return;
     }
 
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback());
+      }
+    }, 1500);
+
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         resolve({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
@@ -99,84 +111,76 @@ function getCurrentPositionOrFallback() {
         });
       },
       () => {
-        resolve({
-          lat: Number(state.demoLat.toFixed(6)),
-          lng: Number(state.demoLng.toFixed(6)),
-          accuracy: 14,
-          timestamp: new Date().toISOString(),
-        });
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(fallback());
       },
-      { timeout: 1500, maximumAge: 5000 }
+      { timeout: 1200, maximumAge: 5000 }
     );
   });
 }
 
-// ==================== EDGE ENGINE ====================
+// ==================== PERMISSIONS (LOCALSTORAGE PERSISTENCE) ====================
+function loadSavedPermissions() {
+  try {
+    return JSON.parse(localStorage.getItem(PERM_STORAGE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function savePermission(key, value) {
+  try {
+    const current = loadSavedPermissions();
+    current[key] = value;
+    localStorage.setItem(PERM_STORAGE_KEY, JSON.stringify(current));
+  } catch {}
+}
+
+function setPermStatus(el, stateLabel) {
+  if (!el) return;
+  el.textContent = stateLabel;
+  const base = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono border ';
+  if (stateLabel.startsWith('Granted')) {
+    el.className = base + 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30';
+  } else if (stateLabel.startsWith('Simulated')) {
+    el.className = base + 'bg-amber-500/15 text-amber-300 border-amber-400/30';
+  } else if (stateLabel === 'Denied') {
+    el.className = base + 'bg-rose-500/20 text-rose-300 border-rose-400/35';
+  } else {
+    el.className = base + 'bg-pink-950/80 text-pink-200/80 border-pink-400/20';
+  }
+}
+
+function restoreSavedPermissions() {
+  const saved = loadSavedPermissions();
+  if (saved.mic) setPermStatus($('perm-mic-status'), saved.mic);
+  if (saved.loc) setPermStatus($('perm-loc-status'), saved.loc);
+}
+
+// ==================== VOICE ENGINE ====================
 const edgeEngine = new EdgeEngine({
   onUpdate: (stats) => {
-    const bytesText = `${stats.bytesUploaded} bytes uploaded`;
-    if ($('header-bytes-label')) $('header-bytes-label').textContent = bytesText;
-    if ($('victim-bytes-badge')) $('victim-bytes-badge').textContent = bytesText;
-    if ($('demo-victim-telemetry')) {
-      $('demo-victim-telemetry').textContent = state.isArmed
-        ? `RAM: ${stats.bytesUploaded}B E2EE Armed`
-        : `RAM: ${bytesText}`;
+    if ($('header-bytes-label')) {
+      $('header-bytes-label').textContent = `${stats.bytesUploaded} bytes uploaded`;
     }
-
-    // Update Victim Mode meters
-    if ($('victim-db-val')) $('victim-db-val').textContent = `${stats.decibelLevel} dB`;
-    if ($('victim-db-bar')) {
-      const pct = Math.min(100, Math.max(5, Math.round((stats.decibelLevel / 110) * 100)));
-      $('victim-db-bar').style.width = `${pct}%`;
-    }
-
-    if ($('victim-jolt-val')) $('victim-jolt-val').textContent = `${stats.joltMagnitude.toFixed(2)} m/s²`;
-    if ($('victim-jolt-bar')) {
-      const pct = Math.min(100, Math.max(2, Math.round((stats.joltMagnitude / 20) * 100)));
-      $('victim-jolt-bar').style.width = `${pct}%`;
-    }
-
-    if ($('victim-threat-score')) {
-      $('victim-threat-score').textContent = `${stats.threatScore} / 100`;
-      $('victim-threat-score').className =
-        'text-lg font-mono font-bold ' +
-        (stats.threatScore >= 70
-          ? 'text-rose-400'
-          : stats.threatScore >= 40
-            ? 'text-amber-400'
-            : 'text-emerald-400');
-    }
-    if ($('victim-threat-bar')) {
-      $('victim-threat-bar').style.width = `${stats.threatScore}%`;
-      $('victim-threat-bar').className =
-        'h-full transition-all duration-300 ' +
-        (stats.threatScore >= 70
-          ? 'bg-rose-500'
-          : stats.threatScore >= 40
-            ? 'bg-amber-500'
-            : 'bg-emerald-500');
-    }
-
-    if ($('victim-transcript') && stats.lastTranscript) {
-      $('victim-transcript').textContent = stats.lastTranscript;
-    }
-
-    if ($('listen-btn-label')) {
-      $('listen-btn-label').textContent = stats.isListening
-        ? 'Stop Edge Listener'
-        : 'Start Edge Listener';
+    if ($('voice-shield-status')) {
+      if (state.isArmed) {
+        $('voice-shield-status').textContent = 'Silent E2EE Armed';
+        $('voice-shield-status').className = 'font-mono font-semibold text-rose-300';
+      } else if (stats.isListening) {
+        $('voice-shield-status').textContent = 'Listening (On-Device)';
+        $('voice-shield-status').className = 'font-mono font-semibold text-emerald-300';
+      } else {
+        $('voice-shield-status').textContent = 'Standby';
+        $('voice-shield-status').className = 'font-mono font-semibold text-pink-300';
+      }
     }
   },
   onWakePhraseMatch: async (evt) => {
     await triggerSilentArm('wake_phrase', evt.threatScore, [
       `wake_phrase:${evt.method}`,
-      `db:${evt.signals.decibel}`,
-    ]);
-  },
-  onPassiveTrigger: async (evt) => {
-    await triggerSilentArm('passive_fusion', evt.threatScore, [
-      `db:${evt.signals.decibel}`,
-      `jolt:${evt.signals.jolt}`,
     ]);
   },
 });
@@ -184,31 +188,42 @@ const edgeEngine = new EdgeEngine({
 // ==================== COVERT ARM & STREAMING ====================
 async function triggerSilentArm(source, threatScore, signals) {
   if (state.isArmed && state.token) return state.token;
-  state.isPhoneSmashed = false;
 
   try {
-    // 1. Silent arming call (returns { ok: true, silent: true, token })
+    const gps = await getCurrentPositionOrFallback();
+
+    // 1. Silent arming call with GPS location so server dispatches "help me now" + Google Maps link
     const res = await apiJson('/api/arm', {
       method: 'POST',
-      body: JSON.stringify({ source, threatScore, signals }),
+      body: JSON.stringify({
+        source,
+        location: { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy },
+        threatScore,
+        signals,
+      }),
     });
 
     state.token = res.token;
     state.isArmed = true;
     state.cryptoKey = await deriveKeyFromToken(state.token);
 
-    if ($('victim-arm-status')) {
-      $('victim-arm-status').textContent = `Silent E2EE Armed (${state.token.slice(0, 8)}...)`;
-      $('victim-arm-status').className = 'font-mono text-rose-400 shrink-0';
-    }
     if ($('guardian-token-input')) {
       $('guardian-token-input').value = state.token;
     }
 
-    // 2. Immediately send first AES-GCM encrypted GPS frame
-    await sendEncryptedGpsFrame(threatScore, signals);
+    const mapsUrl = `https://www.google.com/maps?q=${gps.lat},${gps.lng}`;
+    if ($('sent-emergency-message')) {
+      $('sent-emergency-message').textContent = `help me now — Live Location: ${mapsUrl}`;
+    }
+    googleMap.updateLocation(gps.lat, gps.lng);
+    if ($('guardian-gps-readout')) {
+      $('guardian-gps-readout').textContent = `Live GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${gps.accuracy}m)`;
+    }
 
-    // 3. Connect Guardian SSE so #guardian and #demo update live
+    // 2. Immediately send first AES-GCM encrypted GPS frame
+    await sendEncryptedGpsFrame(threatScore, signals, gps);
+
+    // 3. Connect Guardian SSE
     connectGuardianSse(state.token);
 
     // 4. Start periodic encrypted stream + heartbeat
@@ -221,9 +236,9 @@ async function triggerSilentArm(source, threatScore, signals) {
   }
 }
 
-async function sendEncryptedGpsFrame(threatScore = edgeEngine.threatScore || 85, signals = []) {
-  if (!state.token || !state.cryptoKey || state.isPhoneSmashed) return;
-  const gps = await getCurrentPositionOrFallback();
+async function sendEncryptedGpsFrame(threatScore = 90, signals = [], preFetchedGps = null) {
+  if (!state.token || !state.cryptoKey) return;
+  const gps = preFetchedGps || (await getCurrentPositionOrFallback());
   const { iv, ciphertext } = await encryptLocation(state.cryptoKey, gps);
 
   const payload = JSON.stringify({
@@ -244,12 +259,12 @@ async function sendEncryptedGpsFrame(threatScore = edgeEngine.threatScore || 85,
 function startVictimBackgroundLoops() {
   stopVictimBackgroundLoops();
   state.streamTimer = setInterval(() => {
-    if (!state.isArmed || state.isPhoneSmashed) return;
-    sendEncryptedGpsFrame(Math.max(edgeEngine.threatScore, 82), ['gps_e2ee_tick']).catch(() => {});
+    if (!state.isArmed) return;
+    sendEncryptedGpsFrame(90, ['gps_e2ee_tick']).catch(() => {});
   }, 5000);
 
   state.heartbeatTimer = setInterval(() => {
-    if (!state.isArmed || state.isPhoneSmashed || !state.token) return;
+    if (!state.isArmed || !state.token) return;
     apiJson('/api/heartbeat', {
       method: 'POST',
       body: JSON.stringify({ token: state.token }),
@@ -286,7 +301,7 @@ async function connectGuardianSse(token) {
 
   if ($('guardian-sse-status')) {
     $('guardian-sse-status').textContent = `SSE: Connected (${token.slice(0, 8)}...)`;
-    $('guardian-sse-status').className = 'text-xs font-mono text-emerald-400';
+    $('guardian-sse-status').className = 'text-xs font-mono text-emerald-300';
   }
 
   es.addEventListener('snapshot', async (e) => {
@@ -304,16 +319,7 @@ async function connectGuardianSse(token) {
     await refreshLogsAndRender(token);
   });
   es.addEventListener('heartbeat_missed', () => refreshLogsAndRender(token));
-  es.addEventListener('ble_witness', async (e) => {
-    const data = JSON.parse(e.data);
-    updateTierUI(data.tier);
-    if (data.witness?.witnessGps) {
-      const { lat, lng } = data.witness.witnessGps;
-      guardianMap.addWitnessMarker(lat, lng);
-      demoMap.addWitnessMarker(lat, lng);
-    }
-    await refreshLogsAndRender(token);
-  });
+  es.addEventListener('ble_witness', () => refreshLogsAndRender(token));
   es.addEventListener('escalation', () => refreshLogsAndRender(token));
   es.addEventListener('checkin', () => refreshLogsAndRender(token));
   es.addEventListener('downgrade', () => refreshLogsAndRender(token));
@@ -326,7 +332,7 @@ async function connectGuardianSse(token) {
   es.onerror = () => {
     if ($('guardian-sse-status')) {
       $('guardian-sse-status').textContent = 'SSE: Reconnecting...';
-      $('guardian-sse-status').className = 'text-xs font-mono text-amber-400';
+      $('guardian-sse-status').className = 'text-xs font-mono text-amber-300';
     }
   };
 
@@ -337,16 +343,9 @@ async function handleEncryptedStreamFrame(stream) {
   if (!stream?.iv || !stream?.ciphertext || !state.cryptoKey) return;
   try {
     const gps = await decryptLocation(state.cryptoKey, stream.iv, stream.ciphertext);
-    const label = `Decrypted GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${gps.accuracy || 12}m)`;
+    const label = `Live GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${gps.accuracy || 12}m)`;
     if ($('guardian-gps-readout')) $('guardian-gps-readout').textContent = label;
-    if ($('demo-gps-readout')) $('demo-gps-readout').textContent = label;
-
-    guardianMap.updateVictimLocation(gps.lat, gps.lng);
-    demoMap.updateVictimLocation(gps.lat, gps.lng);
-
-    if (stream.threatScore != null) {
-      updateThreatScoreUI(stream.threatScore);
-    }
+    googleMap.updateLocation(gps.lat, gps.lng);
   } catch (err) {
     console.warn('AES-GCM decrypt failed:', err);
   }
@@ -354,21 +353,14 @@ async function handleEncryptedStreamFrame(stream) {
 
 async function renderFullSession(session) {
   updateTierUI(session.tier);
-  updateThreatScoreUI(session.lastThreatScore || 0);
-  renderTimeline(session.timeline || []);
   renderDispatchFeed(session.dispatches || []);
 
+  if (session.location?.lat && session.location?.lng) {
+    googleMap.updateLocation(session.location.lat, session.location.lng);
+  }
   if (Array.isArray(session.streams)) {
     for (const s of session.streams) {
       await handleEncryptedStreamFrame(s);
-    }
-  }
-  if (Array.isArray(session.bleWitnesses)) {
-    for (const w of session.bleWitnesses) {
-      if (w.witnessGps) {
-        guardianMap.addWitnessMarker(w.witnessGps.lat, w.witnessGps.lng);
-        demoMap.addWitnessMarker(w.witnessGps.lat, w.witnessGps.lng);
-      }
     }
   }
 }
@@ -377,7 +369,6 @@ async function refreshLogsAndRender(token) {
   try {
     const data = await apiJson(`/api/logs/${encodeURIComponent(token)}`);
     updateTierUI(data.tier);
-    renderTimeline(data.timeline || []);
     renderDispatchFeed(data.dispatches || []);
   } catch (_) {}
 }
@@ -385,63 +376,40 @@ async function refreshLogsAndRender(token) {
 function updateTierUI(tier) {
   state.tier = tier;
   setTierBadge($('guardian-tier-badge'), tier);
-  setTierBadge($('demo-tier-badge'), tier);
-}
-
-function updateThreatScoreUI(score) {
-  if ($('guardian-threat-score')) $('guardian-threat-score').textContent = `${score} / 100`;
-  if ($('guardian-threat-bar')) $('guardian-threat-bar').style.width = `${score}%`;
-  if ($('demo-threat-score')) $('demo-threat-score').textContent = `Threat: ${score}/100`;
-}
-
-function renderTimeline(items) {
-  const html = items.length
-    ? items
-        .slice()
-        .reverse()
-        .map(
-          (item) => `
-        <li class="flex items-start gap-2 border-l-2 border-indigo-500/60 pl-2.5 py-0.5">
-          <span class="text-slate-500 shrink-0">${formatTime(item.timestamp)}</span>
-          <div>
-            <span class="text-indigo-300 font-semibold">${item.event}</span>
-            <span class="text-slate-400 block text-[11px]">${item.detail || ''}</span>
-          </div>
-        </li>`
-        )
-        .join('')
-    : '<li class="text-slate-500">No signals recorded yet.</li>';
-
-  if ($('guardian-timeline')) $('guardian-timeline').innerHTML = html;
-  if ($('demo-timeline')) $('demo-timeline').innerHTML = html;
 }
 
 function renderDispatchFeed(dispatches) {
+  const latestMsg = dispatches.find((d) => d.payload?.message)?.payload?.message;
+  if (latestMsg && $('sent-emergency-message')) {
+    $('sent-emergency-message').textContent = latestMsg;
+  }
+
   const html = dispatches.length
     ? dispatches
         .slice()
         .reverse()
-        .map(
-          (d) => {
-            const msg = d.payload?.message || d.summary || d.tier || '';
-            const locUrl = d.payload?.liveLocationUrl;
-            return `
-        <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800/90 space-y-1">
+        .map((d) => {
+          const msg = d.payload?.message || d.summary || d.tier || '';
+          const locUrl = d.payload?.liveLocationUrl;
+          return `
+        <div class="p-3 rounded-2xl glass-sub space-y-1">
           <div class="flex items-center justify-between">
-            <span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 font-mono text-[10px] font-semibold">${d.channel}</span>
-            <span class="text-[10px] font-mono text-slate-500">${formatTime(d.timestamp)}</span>
+            <span class="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-200 font-mono text-[10px] font-semibold">${d.channel}</span>
+            <span class="text-[10px] font-mono text-pink-200/50">${formatTime(d.timestamp)}</span>
           </div>
-          <div class="text-[11px] text-slate-300 font-medium">${d.recipient}</div>
-          <div class="text-[11px] text-slate-200 leading-relaxed">${msg}</div>
-          ${locUrl ? `<div class="text-[10px] font-mono text-cyan-400 truncate">${locUrl}</div>` : ''}
-        </div>`;
+          <div class="text-[11px] text-pink-200 font-semibold">${d.recipient}</div>
+          <div class="text-xs text-white leading-relaxed">${msg}</div>
+          ${
+            locUrl
+              ? `<a href="${locUrl}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] font-mono text-pink-300 hover:text-pink-200 underline break-all">${locUrl}</a>`
+              : ''
           }
-        )
+        </div>`;
+        })
         .join('')
-    : '<p class="text-slate-500 font-mono">Waiting for server dispatch events...</p>';
+    : '<p class="text-pink-200/50 font-mono">Waiting for server dispatch events...</p>';
 
   if ($('guardian-dispatch-feed')) $('guardian-dispatch-feed').innerHTML = html;
-  if ($('demo-dispatch-feed')) $('demo-dispatch-feed').innerHTML = html;
 }
 
 // ==================== TAB ROUTING ====================
@@ -458,22 +426,14 @@ function switchTab(tab) {
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     const active = btn.dataset.tab === tab;
     btn.className =
-      'tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ' +
+      'tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap ' +
       (active
-        ? 'bg-gradient-to-r from-cyan-500 to-indigo-600 text-white shadow-lg shadow-cyan-500/20'
-        : 'text-slate-400 hover:text-white hover:bg-white/[0.04]');
+        ? 'bg-gradient-to-r from-pink-500 to-rose-600 text-white shadow-lg shadow-pink-500/25'
+        : 'text-pink-200/70 hover:text-white hover:bg-white/[0.05]');
   });
-
-  if (tab === 'guardian') {
-    guardianMap.init();
-    guardianMap.invalidate();
-  } else if (tab === 'demo') {
-    demoMap.init();
-    demoMap.invalidate();
-  }
 }
 
-// ==================== INIT & EVENT LISTENERS ====================
+// ==================== CONFIG & EVENTS ====================
 function formatContactInput(contact) {
   if (!contact) return '';
   if (typeof contact === 'string') return contact;
@@ -498,31 +458,111 @@ async function loadConfig() {
       const c2 = formatContactInput(config.contacts.circle2);
       if (c1) $('input-circle1').value = c1;
       if (c2) $('input-circle2').value = c2;
-      if (config.contacts.securityWebhook) $('input-webhook').value = config.contacts.securityWebhook;
     }
   } catch (_) {}
 }
 
 function bindEvents() {
-  // Tab buttons
   document.querySelectorAll('.tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   });
 
   window.addEventListener('hashchange', () => {
     const hash = window.location.hash.replace('#', '');
-    if (['victim', 'guardian', 'demo'].includes(hash)) {
+    if (['setup', 'live'].includes(hash)) {
       switchTab(hash);
     }
   });
 
-  // Config save
-  $('config-form').addEventListener('submit', async (e) => {
+  // Step 1: Permission Onboarding (persisted to localStorage)
+  $('btn-perm-mic')?.addEventListener('click', async () => {
+    const badge = $('perm-mic-status');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setPermStatus(badge, 'Simulated (Saved)');
+      savePermission('mic', 'Simulated (Saved)');
+      return;
+    }
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        setPermStatus(badge, 'Simulated (Saved)');
+        savePermission('mic', 'Simulated (Saved)');
+      }
+    }, 1500);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        setPermStatus(badge, 'Granted (Saved)');
+        savePermission('mic', 'Granted (Saved)');
+      }
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
+        const label = denied ? 'Denied' : 'Simulated (Saved)';
+        setPermStatus(badge, label);
+        if (!denied) savePermission('mic', label);
+      }
+    }
+  });
+
+  $('btn-perm-loc')?.addEventListener('click', () => {
+    const badge = $('perm-loc-status');
+    if (!navigator.geolocation) {
+      setPermStatus(badge, 'Simulated (Saved)');
+      savePermission('loc', 'Simulated (Saved)');
+      return;
+    }
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        setPermStatus(badge, 'Simulated (Saved)');
+        savePermission('loc', 'Simulated (Saved)');
+      }
+    }, 1500);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        () => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            setPermStatus(badge, 'Granted (Saved)');
+            savePermission('loc', 'Granted (Saved)');
+          }
+        },
+        (err) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            const label = err?.code === 1 ? 'Denied' : 'Simulated (Saved)';
+            setPermStatus(badge, label);
+            if (err?.code !== 1) savePermission('loc', label);
+          }
+        },
+        { timeout: 1200, maximumAge: 10000 }
+      );
+    } catch (_) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        setPermStatus(badge, 'Simulated (Saved)');
+        savePermission('loc', 'Simulated (Saved)');
+      }
+    }
+  });
+
+  // Step 2: Config save
+  $('config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const wakePhrase = $('input-wake-phrase').value.trim();
     const circle1 = $('input-circle1').value.trim();
     const circle2 = $('input-circle2').value.trim();
-    const securityWebhook = $('input-webhook').value.trim();
 
     edgeEngine.setWakePhrase(wakePhrase);
     await apiJson('/api/config', {
@@ -532,7 +572,6 @@ function bindEvents() {
         contacts: {
           circle1: circle1 ? [{ name: 'Circle 1', phone: circle1, whatsapp: circle1 }] : [],
           circle2: circle2 ? [{ name: 'Circle 2', phone: circle2, whatsapp: circle2 }] : [],
-          securityWebhook,
         },
       }),
     });
@@ -542,223 +581,53 @@ function bindEvents() {
     setTimeout(() => badge.classList.add('hidden'), 2000);
   });
 
-  // Step 1: Permission Onboarding (Microphone & Location)
-  const setPermStatus = (el, stateLabel) => {
-    if (!el) return;
-    el.textContent = stateLabel;
-    const base = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono border ';
-    if (stateLabel === 'Granted') {
-      el.className = base + 'bg-emerald-500/15 text-emerald-300 border-emerald-400/30';
-    } else if (stateLabel === 'Simulated') {
-      el.className = base + 'bg-amber-500/15 text-amber-300 border-amber-400/30';
-    } else {
-      el.className = base + 'bg-rose-500/15 text-rose-300 border-rose-400/30';
-    }
-  };
-
-  $('btn-perm-mic')?.addEventListener('click', async () => {
-    const badge = $('perm-mic-status');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setPermStatus(badge, 'Simulated');
-      return;
-    }
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        setPermStatus(badge, 'Simulated');
-      }
-    }, 1500);
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((t) => t.stop());
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        setPermStatus(badge, 'Granted');
-      }
-    } catch (err) {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        const denied = err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError';
-        setPermStatus(badge, denied ? 'Denied' : 'Simulated');
-      }
-    }
-  });
-
-  $('btn-perm-loc')?.addEventListener('click', () => {
-    const badge = $('perm-loc-status');
-    if (!navigator.geolocation) {
-      setPermStatus(badge, 'Simulated');
-      return;
-    }
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        setPermStatus(badge, 'Simulated');
-      }
-    }, 1500);
-    try {
-      navigator.geolocation.getCurrentPosition(
-        () => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            setPermStatus(badge, 'Granted');
-          }
-        },
-        (err) => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            setPermStatus(badge, err?.code === 1 ? 'Denied' : 'Simulated');
-          }
-        },
-        { timeout: 1200, maximumAge: 10000 }
-      );
-    } catch (_) {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
-        setPermStatus(badge, 'Simulated');
-      }
-    }
-  });
-
-  // Edge Listener toggle
-  $('btn-toggle-listen').addEventListener('click', () => {
-    if (edgeEngine.isListening) {
-      edgeEngine.stop();
-    } else {
-      edgeEngine.start();
-    }
-  });
-
-  // Simulate Voice Phrase & Jolt
-  $('btn-sim-voice').addEventListener('click', () => {
-    edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'simulated_button');
-  });
-  $('btn-sim-spike').addEventListener('click', () => {
-    edgeEngine.simulatePassiveSpike();
-  });
-
-  // Covert Lock Screen Overlay
-  $('btn-lock-screen').addEventListener('click', () => {
+  // Step 3: Voice Shield & Covert Lock Screen
+  $('btn-activate-lock')?.addEventListener('click', () => {
     const overlay = $('covert-lock-overlay');
     overlay.classList.remove('hidden');
     overlay.classList.add('flex');
     if (!edgeEngine.isListening) edgeEngine.start();
   });
-  $('btn-unlock-screen').addEventListener('click', () => {
+
+  $('btn-unlock-screen')?.addEventListener('click', () => {
     const overlay = $('covert-lock-overlay');
     overlay.classList.add('hidden');
     overlay.classList.remove('flex');
   });
-  // Hidden demo trigger spot on lock screen for stage demos
-  $('btn-demo-trigger-hidden').addEventListener('click', () => {
-    edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'covert_lock_trigger');
+
+  $('btn-test-voice')?.addEventListener('click', async () => {
+    await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'test_button');
   });
 
-  // Guardian Dashboard Controls
-  $('btn-connect-sse').addEventListener('click', () => {
+  $('btn-demo-trigger-hidden')?.addEventListener('click', async () => {
+    await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'covert_lock_trigger');
+  });
+
+  // Live Alert & Google Map Controls
+  $('btn-connect-sse')?.addEventListener('click', () => {
     const token = $('guardian-token-input').value.trim();
     if (token) connectGuardianSse(token);
   });
-  $('btn-guardian-checkin').addEventListener('click', async () => {
+  $('btn-guardian-checkin')?.addEventListener('click', async () => {
     if (!state.token) return;
     await apiJson('/api/checkin', {
       method: 'POST',
       body: JSON.stringify({ token: state.token }),
     });
   });
-  $('btn-guardian-tier3').addEventListener('click', async () => {
+  $('btn-guardian-tier3')?.addEventListener('click', async () => {
     if (!state.token) return;
     await apiJson('/api/escalate', {
       method: 'POST',
       body: JSON.stringify({ token: state.token, tier: 'TIER_3_CRITICAL' }),
     });
   });
-  $('btn-guardian-disarm').addEventListener('click', async () => {
+  $('btn-guardian-disarm')?.addEventListener('click', async () => {
     if (!state.token) return;
     await apiJson('/api/disarm', {
       method: 'POST',
       body: JSON.stringify({ token: state.token }),
     });
-  });
-
-  // Split-Screen Demo Controls
-  $('demo-btn-wake').addEventListener('click', () => {
-    edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'hackathon_demo');
-  });
-  $('demo-btn-smash').addEventListener('click', async () => {
-    if (!state.token) {
-      await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'hackathon_demo');
-    }
-    state.isPhoneSmashed = true;
-    stopVictimBackgroundLoops();
-    await apiJson('/api/simulate-heartbeat-loss', {
-      method: 'POST',
-      body: JSON.stringify({ token: state.token, missedCount: 2 }),
-    });
-  });
-  $('demo-btn-ble').addEventListener('click', async () => {
-    if (!state.token) {
-      await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'hackathon_demo');
-    }
-    await apiJson('/api/ble-witness', {
-      method: 'POST',
-      body: JSON.stringify({
-        token: state.token,
-        witnessId: 'ble-witness-node-07',
-        witnessGps: {
-          lat: Number((state.demoLat + 0.0018).toFixed(6)),
-          lng: Number((state.demoLng + 0.0021).toFixed(6)),
-          accuracy: 11,
-        },
-        threatScore: 95,
-      }),
-    });
-  });
-  $('demo-btn-checkin').addEventListener('click', async () => {
-    if (!state.token) return;
-    await apiJson('/api/checkin', {
-      method: 'POST',
-      body: JSON.stringify({ token: state.token }),
-    });
-  });
-  $('demo-btn-tier3').addEventListener('click', async () => {
-    if (!state.token) return;
-    await apiJson('/api/escalate', {
-      method: 'POST',
-      body: JSON.stringify({ token: state.token, tier: 'TIER_3_CRITICAL' }),
-    });
-  });
-  $('demo-btn-reset').addEventListener('click', () => {
-    stopVictimBackgroundLoops();
-    if (state.eventSource) {
-      state.eventSource.close();
-      state.eventSource = null;
-    }
-    state.token = null;
-    state.cryptoKey = null;
-    state.isArmed = false;
-    state.isPhoneSmashed = false;
-    edgeEngine.resetTriggerState();
-    edgeEngine.resetBytesUploaded();
-    guardianMap.reset();
-    demoMap.reset();
-    updateTierUI('IDLE');
-    updateThreatScoreUI(0);
-    renderTimeline([]);
-    renderDispatchFeed([]);
-    if ($('guardian-gps-readout')) $('guardian-gps-readout').textContent = 'Waiting for AES-GCM encrypted stream...';
-    if ($('demo-gps-readout')) $('demo-gps-readout').textContent = 'Waiting for E2EE stream...';
-    if ($('victim-arm-status')) {
-      $('victim-arm-status').textContent = 'Status: Standby';
-      $('victim-arm-status').className = 'font-mono text-slate-400 shrink-0';
-    }
   });
 }
 
@@ -812,7 +681,7 @@ function initPwaAndInstallModal() {
     }
     if ($('pwa-install-hint')) {
       $('pwa-install-hint').innerHTML =
-        '<strong class="text-cyan-300">Browser prompt unavailable here:</strong> Use your browser menu (&vellip; &rarr; <em>Install App</em> / <em>Add to Home Screen</em>) or download the Android APK/Service bundle below.';
+        '<strong class="text-pink-300">Browser prompt unavailable here:</strong> Use your browser menu (&vellip; &rarr; <em>Install App</em> / <em>Add to Home Screen</em>) or download the Android bundle below.';
     }
   });
 }
@@ -820,9 +689,10 @@ function initPwaAndInstallModal() {
 // Boot
 updateLockClocks();
 setInterval(updateLockClocks, 15000);
+restoreSavedPermissions();
 bindEvents();
 initPwaAndInstallModal();
 loadConfig();
 
 const initialHash = window.location.hash.replace('#', '');
-switchTab(['victim', 'guardian', 'demo'].includes(initialHash) ? initialHash : 'victim');
+switchTab(['setup', 'live'].includes(initialHash) ? initialHash : 'setup');

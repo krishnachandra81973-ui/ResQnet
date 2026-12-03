@@ -179,7 +179,19 @@ export function createEscalationEngine(options = {}) {
     return session;
   }
 
-  function armSession({ source = 'passive_fusion', threatScore = 80, signals = [], token: customToken } = {}) {
+  function normalizeLocation(loc) {
+    if (!loc || typeof loc !== 'object') return null;
+    const lat = Number(loc.lat);
+    const lng = Number(loc.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    return {
+      lat,
+      lng,
+      accuracy: loc.accuracy != null && Number.isFinite(Number(loc.accuracy)) ? Number(loc.accuracy) : null
+    };
+  }
+
+  function armSession({ source = 'passive_fusion', threatScore = 80, signals = [], token: customToken, location = null } = {}) {
     if (!VALID_SOURCES.has(source)) {
       const err = new Error(`Invalid source "${source}". Expected one of: wake_phrase, passive_fusion, ble_witness`);
       err.statusCode = 400;
@@ -188,10 +200,12 @@ export function createEscalationEngine(options = {}) {
 
     const token = customToken || crypto.randomBytes(16).toString('hex');
     const now = Date.now();
+    const normalizedLocation = normalizeLocation(location);
     const session = {
       token,
       tier: TIERS.TIER_1_SILENT_WATCH,
       source,
+      location: normalizedLocation,
       createdAt: new Date(now).toISOString(),
       updatedAt: new Date(now).toISOString(),
       lastHeartbeatAt: now,
@@ -206,7 +220,10 @@ export function createEscalationEngine(options = {}) {
     };
 
     addTimeline(session, 'ARMED_SILENT_WATCH', `Triggered via ${source} (score: ${session.lastThreatScore})`);
-    dispatchForTier(session, config, TIERS.TIER_1_SILENT_WATCH, { reason: `ARMED_${source.toUpperCase()}` });
+    dispatchForTier(session, config, TIERS.TIER_1_SILENT_WATCH, {
+      reason: `ARMED_${source.toUpperCase()}`,
+      location: normalizedLocation
+    });
     sessions.set(token, session);
 
     startHeartbeatMonitor(session);
@@ -216,7 +233,8 @@ export function createEscalationEngine(options = {}) {
       token,
       tier: session.tier,
       source,
-      threatScore: session.lastThreatScore
+      threatScore: session.lastThreatScore,
+      location: normalizedLocation
     });
 
     // Zero victim-side alert flags
@@ -486,6 +504,7 @@ export function createEscalationEngine(options = {}) {
       token: session.token,
       tier: session.tier,
       source: session.source,
+      location: session.location || null,
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       lastHeartbeatAt: new Date(session.lastHeartbeatAt).toISOString(),
