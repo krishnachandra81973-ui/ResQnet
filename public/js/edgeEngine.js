@@ -10,7 +10,7 @@
 
 export class EdgeEngine {
   constructor(callbacks = {}) {
-    this.wakePhrase = 'Mummy aaj late ho jaungi';
+    this.wakePhrase = 'Check the blue notebook';
     this.isListening = false;
     this.bytesUploaded = 0;
 

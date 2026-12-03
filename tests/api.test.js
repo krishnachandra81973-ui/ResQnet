@@ -47,7 +47,7 @@ describe('Chaitanya Backend API Lifecycle', () => {
     const initial = await api(baseUrl, '/api/config');
     assert.equal(initial.status, 200);
     assert.equal(initial.data.ok, true);
-    assert.equal(initial.data.config.wakePhrase, 'Mummy aaj late ho jaungi');
+    assert.equal(initial.data.config.wakePhrase, 'Check the blue notebook');
     assert.ok(Array.isArray(initial.data.config.contacts.circle1));
     assert.ok(Array.isArray(initial.data.config.contacts.circle2));
     assert.ok(initial.data.config.contacts.securityWebhook);
@@ -259,7 +259,7 @@ describe('Chaitanya Backend API Lifecycle', () => {
       const cfgRes = await api(instA.baseUrl, '/api/config', {
         method: 'POST',
         body: {
-          wakePhrase: 'Mummy aaj late ho jaungi',
+          wakePhrase: 'Check the blue notebook',
           contacts: {
             circle1: [{ name: 'Primary', phone: '8218163693', whatsapp: '8218163693' }],
             circle2: []

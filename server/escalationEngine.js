@@ -21,7 +21,7 @@ export function createEscalationEngine(options = {}) {
       : (process.env.CHAITANYA_STORE_PATH || '/tmp/chaitanya_store.json');
 
   const config = {
-    wakePhrase: 'Mummy aaj late ho jaungi',
+    wakePhrase: 'Check the blue notebook',
     heartbeatIntervalMs: defaultHeartbeatMs,
     calmDowngradeMs: defaultCalmMs,
     contacts: {

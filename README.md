@@ -9,7 +9,7 @@ Chaitanya is a zero-trace, covert personal safety system built for threats where
 ## Key Capabilities
 
 1. **Covert Voice Wake-Phrase (100% On-Device RAM)**
-   - Listens for a user-configured natural phrase (default: `"Mummy aaj late ho jaungi"`) strictly in volatile RAM — **0 bytes of audio saved or uploaded**.
+   - Listens for a user-configured natural phrase (default: `"Check the blue notebook"`) strictly in volatile RAM — **0 bytes of audio saved or uploaded**.
    - **Locked-Screen Mode:** Screen remains completely black/unchanged (zero popups, zero vibration, zero toast) when triggered.
 2. **Server-Side Ghost Dispatch (Zero Forensic Trace)**
    - Alerts to Circle 1, Circle 2, and Security Webhooks are dispatched by the backend server, leaving **zero SMS/WhatsApp/call logs** on the victim's phone.
@@ -95,7 +95,7 @@ Open **`http://localhost:3000/#demo`** (Split-Screen View: **Left = Victim's Loc
    - Point out the **100% On-Device RAM Privacy Badge** (`0 bytes uploaded`) on the Victim phone.
    - Click **"Lock Phone Screen"** — the phone dims to a realistic Android lock screen.
 2. **0:15 – 0:40 | Locked-Screen Covert Wake-Phrase Trigger**
-   - Speak the saved wake-phrase (`"Mummy aaj late ho jaungi"`) or click **"Simulate Voice Phrase"**.
+   - Speak the saved wake-phrase (`"Check the blue notebook"`) or click **"Simulate Voice Phrase"**.
    - **Highlight:** The Victim's locked screen shows **ZERO** popups, vibrations, or alerts. Meanwhile, the Guardian Dashboard immediately lights up at **`TIER_1_SILENT_WATCH`**, decrypts the AES-GCM GPS marker on the Leaflet map, and logs the **Server Ghost Dispatch** to Circle 1.
 3. **0:40 – 1:05 | Phone Smash (Heartbeat Loss) & Blind BLE Witness Relay**
    - Click **"Simulate Phone Smash / Heartbeat Lost"** (or **"Trigger Blind BLE Witness Relay"**).
