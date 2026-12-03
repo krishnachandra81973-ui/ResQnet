@@ -50,10 +50,15 @@ function isMetaWhatsAppConfigured() {
   );
 }
 
+function isCallMeBotConfigured() {
+  return Boolean(process.env.CALLMEBOT_APIKEY);
+}
+
 function getDeliveryMode(channel) {
   if (channel === 'whatsapp') {
     if (isMetaWhatsAppConfigured()) return 'live_meta_whatsapp';
     if (isTwilioWhatsAppConfigured()) return 'live_twilio_whatsapp';
+    if (isCallMeBotConfigured()) return 'live_callmebot_whatsapp';
   }
   if (isTwilioWhatsAppConfigured()) return 'live_twilio_sms';
   return 'simulated_dispatch';
@@ -85,7 +90,8 @@ export async function deliverExternalWhatsApp(logs = []) {
 
   const useMeta = isMetaWhatsAppConfigured();
   const useTwilio = isTwilioWhatsAppConfigured();
-  if (!useMeta && !useTwilio) return;
+  const useCallMeBot = isCallMeBotConfigured();
+  if (!useMeta && !useTwilio && !useCallMeBot) return;
 
   await Promise.all(
     whatsappLogs.map(async (entry) => {
@@ -126,6 +132,11 @@ export async function deliverExternalWhatsApp(logs = []) {
             body: form.toString()
           });
           entry.status = res.ok ? 'SENT_WHATSAPP_TWILIO' : `TWILIO_HTTP_${res.status}`;
+        } else if (useCallMeBot) {
+          const targetPhone = process.env.CALLMEBOT_PHONE ? formatE164(process.env.CALLMEBOT_PHONE) : toE164;
+          const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(targetPhone)}&text=${encodeURIComponent(bodyText)}&apikey=${encodeURIComponent(process.env.CALLMEBOT_APIKEY)}`;
+          const res = await fetch(url, { method: 'GET' });
+          entry.status = res.ok ? 'SENT_WHATSAPP_CALLMEBOT' : `CALLMEBOT_HTTP_${res.status}`;
         }
       } catch (err) {
         entry.status = `DISPATCH_ERROR: ${err.message}`;
