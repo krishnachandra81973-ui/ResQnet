@@ -14,6 +14,7 @@ import android.location.Location
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.telephony.SmsManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.FusedLocationProviderClient
@@ -57,6 +58,8 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
         const val KEY_WAKE_PHRASE = "wake_phrase"
         const val KEY_SERVER_URL = "server_url"
         const val KEY_SERVICE_ENABLED = "service_enabled"
+        const val KEY_CIRCLE1_PHONE = "circle1_phone"
+        const val KEY_CIRCLE2_PHONE = "circle2_phone"
         const val DEFAULT_WAKE_PHRASE = "mummy aaj late ho jaungi"
         const val DEFAULT_SERVER_URL = "https://chaitanya-beta-ivory.vercel.app"
 
@@ -302,6 +305,7 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
                 Manifest.permission.ACCESS_FINE_LOCATION
             ) != PackageManager.PERMISSION_GRANTED
         ) {
+            sendDirectSimSms(null)
             postArmToServer(null)
             return
         }
@@ -310,16 +314,76 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
         fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
             .addOnSuccessListener { location ->
                 if (location != null) {
+                    sendDirectSimSms(location)
                     postArmToServer(location)
                 } else {
                     fusedLocationClient.lastLocation
-                        .addOnSuccessListener { lastLoc -> postArmToServer(lastLoc) }
-                        .addOnFailureListener { postArmToServer(null) }
+                        .addOnSuccessListener { lastLoc ->
+                            sendDirectSimSms(lastLoc)
+                            postArmToServer(lastLoc)
+                        }
+                        .addOnFailureListener {
+                            sendDirectSimSms(null)
+                            postArmToServer(null)
+                        }
                 }
             }
             .addOnFailureListener {
+                sendDirectSimSms(null)
                 postArmToServer(null)
             }
+    }
+
+    /**
+     * Sends a direct SIM SMS via SmsManager to saved Circle 1 & Circle 2 phone numbers
+     * without requiring Twilio, Meta, or any external API key.
+     */
+    private fun sendDirectSimSms(location: Location?) {
+        if (ActivityCompat.checkSelfPermission(
+                this,
+                Manifest.permission.SEND_SMS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawNumbers = listOfNotNull(
+            prefs.getString(KEY_CIRCLE1_PHONE, null),
+            prefs.getString(KEY_CIRCLE2_PHONE, null)
+        )
+            .flatMap { it.split(",") }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        if (rawNumbers.isEmpty()) return
+
+        val message = if (location != null) {
+            "help me now — Live Location: https://www.google.com/maps?q=${location.latitude},${location.longitude}"
+        } else {
+            "help me now — Location unavailable (covert wake-phrase triggered)"
+        }
+
+        try {
+            val smsManager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(SmsManager::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                SmsManager.getDefault()
+            } ?: return
+
+            val parts = smsManager.divideMessage(message)
+            for (phone in rawNumbers) {
+                if (parts.size > 1) {
+                    smsManager.sendMultipartTextMessage(phone, null, parts, null, null)
+                } else {
+                    smsManager.sendTextMessage(phone, null, message, null, null)
+                }
+            }
+        } catch (_: Exception) {
+            // Fail silently to preserve covert operation.
+        }
     }
 
     private fun postArmToServer(location: Location?) {

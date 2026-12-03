@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -61,6 +62,7 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
             setGeolocationEnabled(true)
         }
+        webView.addJavascriptInterface(ChaitanyaBridge(), "ChaitanyaBridge")
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
@@ -85,14 +87,19 @@ class MainActivity : Activity() {
             this,
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        return audioGranted && locationGranted
+        val smsGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.SEND_SMS
+        ) == PackageManager.PERMISSION_GRANTED
+        return audioGranted && locationGranted && smsGranted
     }
 
     private fun requestRequiredPermissions() {
         val permissions = mutableListOf(
             Manifest.permission.RECORD_AUDIO,
             Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.SEND_SMS
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissions.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -102,6 +109,21 @@ class MainActivity : Activity() {
             permissions.toTypedArray(),
             REQUEST_PERMISSIONS_CODE
         )
+    }
+
+    inner class ChaitanyaBridge {
+        @JavascriptInterface
+        fun saveConfig(wakePhrase: String?, circle1Phone: String?, circle2Phone: String?) {
+            val prefs = getSharedPreferences(ChaitanyaWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().apply {
+                if (!wakePhrase.isNullOrBlank()) {
+                    putString(ChaitanyaWakeService.KEY_WAKE_PHRASE, wakePhrase.trim())
+                }
+                putString(ChaitanyaWakeService.KEY_CIRCLE1_PHONE, circle1Phone?.trim() ?: "")
+                putString(ChaitanyaWakeService.KEY_CIRCLE2_PHONE, circle2Phone?.trim() ?: "")
+                apply()
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(

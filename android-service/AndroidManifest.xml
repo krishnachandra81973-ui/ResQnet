@@ -18,6 +18,9 @@
     <!-- Required to fire silent HTTPS POST /api/arm to Chaitanya backend -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Required for Direct SIM Auto-SMS on wake-phrase match without Twilio/API keys -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+
     <!-- Required for PARTIAL_WAKE_LOCK when screen is OFF/locked -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
