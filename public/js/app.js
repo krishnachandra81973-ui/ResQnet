@@ -592,6 +592,27 @@ function switchTab(tab) {
 }
 
 // ==================== CONFIG & EVENTS ====================
+function normalizePhoneInput(raw) {
+  const cleaned = String(raw || '').replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) return cleaned;
+  if (cleaned.length === 11 && cleaned.startsWith('0')) return cleaned.slice(1);
+  if (cleaned.length === 12 && cleaned.startsWith('91')) return `+${cleaned}`;
+  return cleaned;
+}
+
+function syncAndroidBridge(wakePhrase, circle1, circle2) {
+  try {
+    if (window.ChaitanyaBridge && typeof window.ChaitanyaBridge.saveConfig === 'function') {
+      window.ChaitanyaBridge.saveConfig(
+        wakePhrase || '',
+        normalizePhoneInput(circle1),
+        normalizePhoneInput(circle2)
+      );
+    }
+  } catch (_) {}
+}
+
 function formatContactInput(contact) {
   if (!contact) return '';
   if (typeof contact === 'string') return contact;
@@ -616,6 +637,7 @@ async function loadConfig() {
       }
       if (saved.circle1) $('input-circle1').value = saved.circle1;
       if (saved.circle2) $('input-circle2').value = saved.circle2;
+      syncAndroidBridge(saved.wakePhrase, saved.circle1, saved.circle2);
 
       // Sync saved localStorage config to backend/Vercel instance
       apiJson('/api/config', {
@@ -751,10 +773,13 @@ function bindEvents() {
   $('config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const wakePhrase = $('input-wake-phrase').value.trim();
-    const circle1 = $('input-circle1').value.trim();
-    const circle2 = $('input-circle2').value.trim();
+    const circle1 = normalizePhoneInput($('input-circle1').value.trim());
+    const circle2 = normalizePhoneInput($('input-circle2').value.trim());
+    $('input-circle1').value = circle1;
+    $('input-circle2').value = circle2;
 
     edgeEngine.setWakePhrase(wakePhrase);
+    syncAndroidBridge(wakePhrase, circle1, circle2);
     try {
       localStorage.setItem(
         CONFIG_STORAGE_KEY,

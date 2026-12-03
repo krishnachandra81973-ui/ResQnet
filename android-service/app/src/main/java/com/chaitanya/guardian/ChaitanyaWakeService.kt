@@ -12,8 +12,14 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
+import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.telephony.SmsManager
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -31,12 +37,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import org.vosk.Model
-import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
-import org.vosk.android.StorageService
-import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,10 +46,10 @@ import java.util.concurrent.atomic.AtomicLong
  * ChaitanyaWakeService
  *
  * Locked-screen Android ForegroundService for covert SOS activation.
- * - Uses offline Vosk keyword spotting strictly in RAM (zero audio saved to disk or uploaded).
- * - Holds a PARTIAL_WAKE_LOCK so microphone listening continues even when the screen is OFF/locked.
- * - On matching the user's saved Wake-Phrase, silently fetches GPS via FusedLocationProviderClient
- *   and fires an HTTPS POST /api/arm request without waking the screen, vibrating, or showing any alert.
+ * - Uses Android's built-in SpeechRecognizer on the Main Looper (no external model assets needed).
+ * - Holds a PARTIAL_WAKE_LOCK so listening continues even when the screen is OFF/locked.
+ * - On matching the user's saved Wake-Phrase, silently fetches GPS via FusedLocationProviderClient,
+ *   sends direct SIM SMS via SmsManager, and fires HTTPS POST /api/arm without waking the screen.
  */
 class ChaitanyaWakeService : Service(), RecognitionListener {
 
@@ -60,22 +60,22 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
         const val KEY_SERVICE_ENABLED = "service_enabled"
         const val KEY_CIRCLE1_PHONE = "circle1_phone"
         const val KEY_CIRCLE2_PHONE = "circle2_phone"
-        const val DEFAULT_WAKE_PHRASE = "mummy aaj late ho jaungi"
+        const val DEFAULT_WAKE_PHRASE = "check the blue notebook"
         const val DEFAULT_SERVER_URL = "https://chaitanya-beta-ivory.vercel.app"
 
         private const val CHANNEL_ID = "chaitanya_system_health"
         private const val NOTIFICATION_ID = 1042
-        private const val SAMPLE_RATE = 16000.0f
         private const val ARM_COOLDOWN_MS = 15_000L
+        private const val RESTART_DELAY_MS = 450L
         private const val WAKE_LOCK_TAG = "Chaitanya::LockedScreenAudioLock"
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var wakeLock: PowerManager.WakeLock? = null
 
-    private var voskModel: Model? = null
-    private var speechService: SpeechService? = null
+    private var speechRecognizer: SpeechRecognizer? = null
     private val isListening = AtomicBoolean(false)
     private val lastArmTimestamp = AtomicLong(0L)
 
@@ -111,7 +111,8 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
             return START_NOT_STICKY
         }
 
-        initOfflineVoskInRam()
+        isListening.set(true)
+        mainHandler.post { startSpeechListening() }
         return START_STICKY
     }
 
@@ -119,7 +120,9 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
 
     override fun onDestroy() {
         super.onDestroy()
-        stopVoskListening()
+        isListening.set(false)
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.post { destroySpeechRecognizer() }
         releasePartialWakeLock()
         serviceScope.cancel()
     }
@@ -136,10 +139,6 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
         return audioGranted && locationGranted
     }
 
-    /**
-     * Acquires PARTIAL_WAKE_LOCK only: keeps CPU & mic alive when screen is OFF/locked,
-     * never turns on or wakes the display.
-     */
     private fun acquirePartialWakeLock() {
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = powerManager.newWakeLock(
@@ -153,9 +152,7 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
 
     private fun releasePartialWakeLock() {
         wakeLock?.let {
-            if (it.isHeld) {
-                it.release()
-            }
+            if (it.isHeld) it.release()
         }
         wakeLock = null
     }
@@ -164,14 +161,12 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Device Health & Battery",
+                "System Sync Service",
                 NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Background battery optimization monitor"
                 setShowBadge(false)
                 setSound(null, null)
                 enableVibration(false)
-                enableLights(false)
             }
             val manager = getSystemService(NotificationManager::class.java)
             manager.createNotificationChannel(channel)
@@ -180,103 +175,90 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
 
     private fun buildDisguisedNotification(): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Device Health Monitor")
-            .setContentText("Battery optimization active")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
-            .setPriority(NotificationCompat.PRIORITY_MIN)
-            .setSilent(true)
+            .setContentTitle("Device Sync Active")
+            .setContentText("Background battery & sync optimization")
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
             .setOngoing(true)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
     }
 
-    /**
-     * Loads the offline Vosk acoustic model and starts in-RAM recognition.
-     * Audio frames are processed ephemerally in memory and never written to storage.
-     */
-    private fun initOfflineVoskInRam() {
-        if (isListening.get()) return
+    private fun startSpeechListening() {
+        if (!isListening.get()) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) return
 
-        StorageService.unpack(
-            this,
-            "model-en-in",
-            "vosk-model",
-            { model ->
-                voskModel = model
-                startVoskRecognition(model)
-            },
-            { _ ->
-                // Model unpack failed; stop gracefully without alerting the user.
-                stopSelf()
-            }
-        )
-    }
-
-    private fun startVoskRecognition(model: Model) {
         try {
-            val recognizer = Recognizer(model, SAMPLE_RATE)
-            speechService = SpeechService(recognizer, SAMPLE_RATE).apply {
-                startListening(this@ChaitanyaWakeService)
+            destroySpeechRecognizer()
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+                setRecognitionListener(this@ChaitanyaWakeService)
+                val recognizerIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                    )
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+                }
+                startListening(recognizerIntent)
             }
-            isListening.set(true)
-        } catch (_: IOException) {
-            isListening.set(false)
-        }
-    }
-
-    private fun stopVoskListening() {
-        isListening.set(false)
-        speechService?.stop()
-        speechService?.shutdown()
-        speechService = null
-        voskModel?.close()
-        voskModel = null
-    }
-
-    override fun onPartialResult(hypothesis: String?) {
-        checkWakePhraseMatch(hypothesis)
-    }
-
-    override fun onResult(hypothesis: String?) {
-        checkWakePhraseMatch(hypothesis)
-    }
-
-    override fun onFinalResult(hypothesis: String?) {
-        checkWakePhraseMatch(hypothesis)
-    }
-
-    override fun onError(exception: Exception?) {
-        // Silently restart listening on transient audio errors
-        if (isListening.get()) {
-            voskModel?.let { startVoskRecognition(it) }
-        }
-    }
-
-    override fun onTimeout() {
-        if (isListening.get()) {
-            voskModel?.let { startVoskRecognition(it) }
-        }
-    }
-
-    private fun checkWakePhraseMatch(rawJson: String?) {
-        if (rawJson.isNullOrBlank()) return
-
-        val transcript = try {
-            val obj = JSONObject(rawJson)
-            (obj.optString("partial", "").ifBlank { obj.optString("text", "") })
-                .lowercase(Locale.ROOT)
-                .trim()
         } catch (_: Exception) {
-            return
+            scheduleRestart()
         }
+    }
 
-        if (transcript.isBlank()) return
+    private fun destroySpeechRecognizer() {
+        try {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {
+        }
+        speechRecognizer = null
+    }
 
+    private fun scheduleRestart() {
+        if (!isListening.get()) return
+        mainHandler.removeCallbacksAndMessages(null)
+        mainHandler.postDelayed({ startSpeechListening() }, RESTART_DELAY_MS)
+    }
+
+    override fun onReadyForSpeech(params: Bundle?) {}
+    override fun onBeginningOfSpeech() {}
+    override fun onRmsChanged(rmsdB: Float) {}
+    override fun onBufferReceived(buffer: ByteArray?) {}
+    override fun onEndOfSpeech() {}
+    override fun onEvent(eventType: Int, params: Bundle?) {}
+
+    override fun onError(error: Int) {
+        scheduleRestart()
+    }
+
+    override fun onPartialResults(partialResults: Bundle?) {
+        val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+        checkMatches(matches)
+    }
+
+    override fun onResults(results: Bundle?) {
+        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+        checkMatches(matches)
+        scheduleRestart()
+    }
+
+    private fun checkMatches(matches: ArrayList<String>?) {
+        if (matches.isNullOrEmpty()) return
         val savedPhrase = getSavedWakePhrase()
-        if (savedPhrase.isNotBlank() && transcript.contains(savedPhrase)) {
-            val now = System.currentTimeMillis()
-            val prev = lastArmTimestamp.get()
-            if (now - prev >= ARM_COOLDOWN_MS && lastArmTimestamp.compareAndSet(prev, now)) {
-                triggerCovertArmWithoutWakingScreen()
+        if (savedPhrase.isBlank()) return
+
+        for (candidate in matches) {
+            val normalized = candidate.lowercase(Locale.ROOT).trim()
+            if (normalized.contains(savedPhrase)) {
+                val now = System.currentTimeMillis()
+                val prev = lastArmTimestamp.get()
+                if (now - prev >= ARM_COOLDOWN_MS && lastArmTimestamp.compareAndSet(prev, now)) {
+                    triggerCovertArmWithoutWakingScreen()
+                }
+                break
             }
         }
     }
@@ -294,10 +276,6 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
             .trimEnd('/')
     }
 
-    /**
-     * Silently fetches current GPS via FusedLocationProviderClient and dispatches
-     * HTTPS POST /api/arm without waking the screen or showing any UI/toast.
-     */
     @SuppressLint("MissingPermission")
     private fun triggerCovertArmWithoutWakingScreen() {
         if (ActivityCompat.checkSelfPermission(
@@ -334,10 +312,14 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
             }
     }
 
-    /**
-     * Sends a direct SIM SMS via SmsManager to saved Circle 1 & Circle 2 phone numbers
-     * without requiring Twilio, Meta, or any external API key.
-     */
+    private fun normalizePhoneForSms(raw: String): String {
+        val digits = raw.replace(Regex("[^\\d+]"), "")
+        if (digits.isBlank()) return ""
+        if (digits.startsWith("+")) return digits
+        if (digits.length == 10) return "+91$digits"
+        return digits
+    }
+
     private fun sendDirectSimSms(location: Location?) {
         if (ActivityCompat.checkSelfPermission(
                 this,
@@ -353,7 +335,7 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
             prefs.getString(KEY_CIRCLE2_PHONE, null)
         )
             .flatMap { it.split(",") }
-            .map { it.trim() }
+            .map { normalizePhoneForSms(it.trim()) }
             .filter { it.isNotBlank() }
             .distinct()
 
@@ -412,7 +394,6 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
                     .build()
 
                 httpClient.newCall(request).execute().use { response ->
-                    // Zero victim-side UI, sound, or notification on success or failure.
                     response.body?.close()
                 }
             } catch (_: Exception) {
