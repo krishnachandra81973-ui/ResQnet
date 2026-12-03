@@ -59,6 +59,7 @@
             android:name=".ChaitanyaWakeService"
             android:enabled="true"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="microphone" />
 
         <receiver
