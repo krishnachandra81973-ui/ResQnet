@@ -561,6 +561,13 @@ function renderDispatchFeed(dispatches) {
 
 // ==================== TAB ROUTING ====================
 function switchTab(tab) {
+  const account = loadSavedAccount();
+  if (!account) {
+    tab = 'welcome';
+  } else if (tab === 'welcome') {
+    tab = 'setup';
+  }
+
   state.activeTab = tab;
   if (window.location.hash !== `#${tab}`) {
     history.replaceState(null, '', `#${tab}`);
@@ -889,14 +896,21 @@ function loadSavedAccount() {
 
 function applyAccountHeader(account) {
   const pill = $('header-user-pill');
-  if (!pill) return;
+  const nav = $('main-nav');
+  const logoutBtn = $('btn-logout');
   if (account?.name) {
-    pill.textContent = `Hi, ${account.name.split(' ')[0]}`;
-    pill.classList.remove('hidden');
+    if (pill) {
+      pill.textContent = `Hi, ${account.name.split(' ')[0]}`;
+      pill.classList.remove('hidden');
+    }
+    nav?.classList.remove('hidden');
+    logoutBtn?.classList.remove('hidden');
     if ($('account-name') && !$('account-name').value) $('account-name').value = account.name;
     if ($('account-phone') && !$('account-phone').value) $('account-phone').value = account.phone || '';
   } else {
-    pill.classList.add('hidden');
+    pill?.classList.add('hidden');
+    nav?.classList.add('hidden');
+    logoutBtn?.classList.add('hidden');
   }
 }
 
@@ -939,7 +953,11 @@ function init3DScrollAndAccount() {
     revealVisible3DCards();
   }
 
-  $('btn-nav-showcase')?.addEventListener('click', () => {
+  $('btn-logout')?.addEventListener('click', () => {
+    try {
+      localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    } catch {}
+    applyAccountHeader(null);
     switchTab('welcome');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
@@ -983,7 +1001,7 @@ const savedAccount = loadSavedAccount();
 applyAccountHeader(savedAccount);
 
 const initialHash = window.location.hash.replace('#', '');
-if (['welcome', 'setup', 'live'].includes(initialHash)) {
+if (savedAccount && ['setup', 'live'].includes(initialHash)) {
   switchTab(initialHash);
 } else {
   switchTab(savedAccount ? 'setup' : 'welcome');

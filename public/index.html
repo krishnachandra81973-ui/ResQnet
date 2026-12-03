@@ -100,8 +100,8 @@
         </div>
       </div>
 
-      <!-- 2 Clean Tabs -->
-      <nav class="order-3 sm:order-2 w-full sm:w-auto flex items-center bg-pink-100/75 p-1 rounded-2xl border border-pink-200" aria-label="Views">
+      <!-- 2 Clean Tabs (visible only after login) -->
+      <nav id="main-nav" class="hidden order-3 sm:order-2 w-full sm:w-auto flex items-center bg-pink-100/75 p-1 rounded-2xl border border-pink-200" aria-label="Views">
         <button data-tab="setup" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
           1. Guardian Setup
         </button>
@@ -110,11 +110,11 @@
         </button>
       </nav>
 
-      <!-- User Pill + Product Showcase + Install / Download -->
+      <!-- User Pill + Logout + Install / Download -->
       <div class="order-2 sm:order-3 flex items-center gap-2">
         <span id="header-user-pill" class="hidden px-2.5 py-1 rounded-full text-xs font-semibold bg-pink-100 text-rose-800 border border-pink-200 whitespace-nowrap"></span>
-        <button id="btn-nav-showcase" type="button" class="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-pink-50 border border-pink-200 text-[#5c3556] text-xs font-semibold transition-all whitespace-nowrap">
-          Product Showcase
+        <button id="btn-logout" type="button" class="hidden min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-pink-50 border border-pink-200 text-[#5c3556] text-xs font-semibold transition-all whitespace-nowrap">
+          Logout
         </button>
         <button id="btn-install-app" type="button" class="min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20 flex items-center gap-1.5 whitespace-nowrap">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -542,6 +542,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=6"></script>
+  <script type="module" src="/js/app.js?v=7"></script>
 </body>
 </html>
