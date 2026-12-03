@@ -47,7 +47,6 @@ class MainActivity : Activity() {
 
         if (hasCorePermissions()) {
             requestBatteryOptimizationExemption()
-            startWakeService()
         } else {
             requestRequiredPermissions()
         }
@@ -130,6 +129,20 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Keep mic OFF while the app is open in the foreground
+        stopService(Intent(this, ChaitanyaWakeService::class.java))
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Activate background Vosk listener ONLY when app is backgrounded/closed or screen is locked
+        if (hasCorePermissions()) {
+            startWakeService()
+        }
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -138,7 +151,6 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQUEST_PERMISSIONS_CODE && hasCorePermissions()) {
             requestBatteryOptimizationExemption()
-            startWakeService()
         }
     }
 

@@ -664,10 +664,11 @@ async function loadConfig() {
       edgeEngine.setWakePhrase(config.wakePhrase);
     }
     if (config.contacts) {
+      const defaults = new Set(['+91-9876543210', '+91-9876543211', '+91-9123456780']);
       const c1 = formatContactInput(config.contacts.circle1);
       const c2 = formatContactInput(config.contacts.circle2);
-      if (c1) $('input-circle1').value = c1;
-      if (c2) $('input-circle2').value = c2;
+      if (c1 && !defaults.has(c1)) $('input-circle1').value = c1;
+      if (c2 && !defaults.has(c2)) $('input-circle2').value = c2;
     }
   } catch (_) {}
 }
