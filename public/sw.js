@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chaitanya-v8';
+const CACHE_NAME = 'chaitanya-v9';
 const CORE_ASSETS = [
   '/',
   '/index.html',

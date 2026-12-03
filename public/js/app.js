@@ -343,6 +343,11 @@ async function triggerSilentArm(source, threatScore, signals) {
     connectGuardianSse(state.token);
     startLogsPolling(state.token);
 
+    // 4. Stop mic listener immediately once armed so mic does not stay active
+    if (edgeEngine.isListening) {
+      edgeEngine.stop();
+    }
+
     // 4. Start periodic encrypted stream + heartbeat
     startVictimBackgroundLoops();
 

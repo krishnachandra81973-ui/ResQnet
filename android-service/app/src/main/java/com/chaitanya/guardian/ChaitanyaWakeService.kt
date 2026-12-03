@@ -256,6 +256,10 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
                 val now = System.currentTimeMillis()
                 val prev = lastArmTimestamp.get()
                 if (now - prev >= ARM_COOLDOWN_MS && lastArmTimestamp.compareAndSet(prev, now)) {
+                    // Stop microphone immediately once wake-phrase triggers so mic doesn't stay active
+                    isListening.set(false)
+                    mainHandler.removeCallbacksAndMessages(null)
+                    destroySpeechRecognizer()
                     triggerCovertArmWithoutWakingScreen()
                 }
                 break
