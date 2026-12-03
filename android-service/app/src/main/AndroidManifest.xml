@@ -27,6 +27,9 @@
     <!-- Required on Android 13+ for foreground service notification -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Keep background voice service alive when app is closed or screen is locked -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Required on Android 11+ to bind to system SpeechRecognizer service -->
     <queries>
         <intent>
