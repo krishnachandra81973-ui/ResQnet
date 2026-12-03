@@ -203,3 +203,6 @@ if (isDirectRun) {
     console.log(`Chaitanya server listening on http://localhost:${port}`);
   });
 }
+
+// Export Express app for Vercel Serverless Functions
+export default createApp().app;
