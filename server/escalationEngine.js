@@ -1,0 +1,540 @@
+import crypto from 'node:crypto';
+import { dispatchForTier } from './ghostDispatch.js';
+import { parseBleWitnessPayload } from './bleWitness.js';
+
+export const TIERS = Object.freeze({
+  TIER_1_SILENT_WATCH: 'TIER_1_SILENT_WATCH',
+  TIER_2_ACTIVE_ESCALATION: 'TIER_2_ACTIVE_ESCALATION',
+  TIER_3_CRITICAL: 'TIER_3_CRITICAL',
+  DISARMED: 'DISARMED'
+});
+
+const VALID_SOURCES = new Set(['wake_phrase', 'passive_fusion', 'ble_witness']);
+
+export function createEscalationEngine(options = {}) {
+  const defaultHeartbeatMs = Number(options.heartbeatIntervalMs ?? process.env.HEARTBEAT_INTERVAL_MS ?? 15000);
+  const defaultCalmMs = Number(options.calmDowngradeMs ?? process.env.CALM_DOWNGRADE_MS ?? 60000);
+
+  const config = {
+    wakePhrase: 'Mummy aaj late ho jaungi',
+    heartbeatIntervalMs: defaultHeartbeatMs,
+    calmDowngradeMs: defaultCalmMs,
+    contacts: {
+      circle1: [
+        { name: 'Maa (Circle 1)', phone: '+91-9876543210', whatsapp: '+91-9876543210', email: 'maa@example.com' }
+      ],
+      circle2: [
+        { name: 'Didi (Circle 2)', phone: '+91-9876543211', whatsapp: '+91-9876543211', email: 'didi@example.com' }
+      ],
+      securityWebhook: 'https://campus-security.local/webhook/chaitanya-sos'
+    }
+  };
+
+  /** @type {Map<string, any>} */
+  const sessions = new Map();
+  /** @type {Map<string, Set<import('node:http').ServerResponse>>} */
+  const sseClients = new Map();
+  /** @type {Map<string, { heartbeatTimer: any, calmTimer: any }>} */
+  const timers = new Map();
+
+  function getConfig() {
+    return structuredClone(config);
+  }
+
+  function updateConfig(patch = {}) {
+    if (typeof patch.wakePhrase === 'string' && patch.wakePhrase.trim()) {
+      config.wakePhrase = patch.wakePhrase.trim();
+    }
+    if (patch.heartbeatIntervalMs != null && Number(patch.heartbeatIntervalMs) > 0) {
+      config.heartbeatIntervalMs = Number(patch.heartbeatIntervalMs);
+    }
+    if (patch.calmDowngradeMs != null && Number(patch.calmDowngradeMs) > 0) {
+      config.calmDowngradeMs = Number(patch.calmDowngradeMs);
+    }
+    if (patch.contacts && typeof patch.contacts === 'object') {
+      if (Array.isArray(patch.contacts.circle1)) {
+        config.contacts.circle1 = patch.contacts.circle1;
+      }
+      if (Array.isArray(patch.contacts.circle2)) {
+        config.contacts.circle2 = patch.contacts.circle2;
+      }
+      if (typeof patch.contacts.securityWebhook === 'string') {
+        config.contacts.securityWebhook = patch.contacts.securityWebhook;
+      }
+    }
+    return getConfig();
+  }
+
+  function addTimeline(session, event, detail = '') {
+    session.timeline.push({
+      timestamp: new Date().toISOString(),
+      event,
+      tier: session.tier,
+      detail
+    });
+    session.updatedAt = new Date().toISOString();
+  }
+
+  function broadcastSse(token, eventName, data) {
+    const clients = sseClients.get(token);
+    if (!clients || clients.size === 0) return;
+    const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of clients) {
+      try {
+        res.write(payload);
+      } catch {
+        clients.delete(res);
+      }
+    }
+  }
+
+  function clearSessionTimers(token) {
+    const entry = timers.get(token);
+    if (!entry) return;
+    if (entry.heartbeatTimer) clearInterval(entry.heartbeatTimer);
+    if (entry.calmTimer) clearTimeout(entry.calmTimer);
+    timers.delete(token);
+  }
+
+  function resetCalmTimer(session) {
+    const entry = timers.get(session.token) || { heartbeatTimer: null, calmTimer: null };
+    if (entry.calmTimer) clearTimeout(entry.calmTimer);
+
+    if (session.tier !== TIERS.TIER_1_SILENT_WATCH) {
+      timers.set(session.token, entry);
+      return;
+    }
+
+    entry.calmTimer = setTimeout(() => {
+      if (session.tier === TIERS.TIER_1_SILENT_WATCH) {
+        session.tier = TIERS.DISARMED;
+        session.downgradedFrom = TIERS.TIER_1_SILENT_WATCH;
+        session.downgradeReason = 'CALM_AUTO_DOWNGRADE_60S';
+        addTimeline(session, 'CALM_AUTO_DOWNGRADE', 'No high-threat signal for calm window; silently disarmed');
+        const dispatches = dispatchForTier(session, config, TIERS.DISARMED, {
+          reason: 'CALM_AUTO_DOWNGRADE_60S'
+        });
+        clearSessionTimers(session.token);
+        broadcastSse(session.token, 'downgrade', {
+          token: session.token,
+          tier: session.tier,
+          reason: 'CALM_AUTO_DOWNGRADE_60S',
+          dispatches
+        });
+      }
+    }, config.calmDowngradeMs);
+
+    if (typeof entry.calmTimer.unref === 'function') entry.calmTimer.unref();
+    timers.set(session.token, entry);
+  }
+
+  function startHeartbeatMonitor(session) {
+    const entry = timers.get(session.token) || { heartbeatTimer: null, calmTimer: null };
+    if (entry.heartbeatTimer) clearInterval(entry.heartbeatTimer);
+
+    const intervalMs = config.heartbeatIntervalMs;
+    entry.heartbeatTimer = setInterval(() => {
+      if (session.tier !== TIERS.TIER_1_SILENT_WATCH) return;
+      const elapsed = Date.now() - session.lastHeartbeatAt;
+      if (elapsed >= intervalMs) {
+        session.missedHeartbeats += 1;
+        addTimeline(session, 'HEARTBEAT_MISSED', `Missed heartbeat #${session.missedHeartbeats}`);
+        broadcastSse(session.token, 'heartbeat_missed', {
+          token: session.token,
+          missedHeartbeats: session.missedHeartbeats
+        });
+
+        if (session.missedHeartbeats >= 2) {
+          transitionToTier2(session, 'HEARTBEAT_LOST_2X');
+        }
+      }
+    }, intervalMs);
+
+    if (typeof entry.heartbeatTimer.unref === 'function') entry.heartbeatTimer.unref();
+    timers.set(session.token, entry);
+  }
+
+  function transitionToTier2(session, reason, extraContext = {}) {
+    if (session.tier === TIERS.DISARMED || session.tier === TIERS.TIER_3_CRITICAL) {
+      return session;
+    }
+    session.tier = TIERS.TIER_2_ACTIVE_ESCALATION;
+    addTimeline(session, 'ESCALATED_TIER_2', reason);
+    const dispatches = dispatchForTier(session, config, TIERS.TIER_2_ACTIVE_ESCALATION, {
+      reason,
+      ...extraContext
+    });
+    const entry = timers.get(session.token);
+    if (entry?.calmTimer) {
+      clearTimeout(entry.calmTimer);
+      entry.calmTimer = null;
+    }
+    broadcastSse(session.token, 'escalation', {
+      token: session.token,
+      tier: session.tier,
+      reason,
+      dispatches,
+      session: serializeSession(session)
+    });
+    return session;
+  }
+
+  function armSession({ source = 'passive_fusion', threatScore = 80, signals = [], token: customToken } = {}) {
+    if (!VALID_SOURCES.has(source)) {
+      const err = new Error(`Invalid source "${source}". Expected one of: wake_phrase, passive_fusion, ble_witness`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const token = customToken || crypto.randomBytes(16).toString('hex');
+    const now = Date.now();
+    const session = {
+      token,
+      tier: TIERS.TIER_1_SILENT_WATCH,
+      source,
+      createdAt: new Date(now).toISOString(),
+      updatedAt: new Date(now).toISOString(),
+      lastHeartbeatAt: now,
+      missedHeartbeats: 0,
+      lastThreatScore: Number(threatScore) || 80,
+      signals: Array.isArray(signals) ? signals : [],
+      timeline: [],
+      streams: [],
+      bleWitnesses: [],
+      checkIns: [],
+      dispatches: []
+    };
+
+    addTimeline(session, 'ARMED_SILENT_WATCH', `Triggered via ${source} (score: ${session.lastThreatScore})`);
+    dispatchForTier(session, config, TIERS.TIER_1_SILENT_WATCH, { reason: `ARMED_${source.toUpperCase()}` });
+    sessions.set(token, session);
+
+    startHeartbeatMonitor(session);
+    resetCalmTimer(session);
+
+    broadcastSse(token, 'armed', {
+      token,
+      tier: session.tier,
+      source,
+      threatScore: session.lastThreatScore
+    });
+
+    // Zero victim-side alert flags
+    return { ok: true, silent: true, token };
+  }
+
+  function requireSession(token) {
+    const session = sessions.get(token);
+    if (!session) {
+      const err = new Error(`Session not found for token "${token}"`);
+      err.statusCode = 404;
+      throw err;
+    }
+    return session;
+  }
+
+  function recordStream(token, { iv, ciphertext, threatScore, signals = [] } = {}) {
+    const session = requireSession(token);
+    if (!iv || !ciphertext) {
+      const err = new Error('Encrypted payload requires both "iv" and "ciphertext"');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const score = threatScore != null ? Number(threatScore) : session.lastThreatScore;
+    const entry = {
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      iv,
+      ciphertext,
+      threatScore: score,
+      signals: Array.isArray(signals) ? signals : []
+    };
+
+    session.streams.push(entry);
+    session.lastThreatScore = score;
+    session.lastHeartbeatAt = Date.now();
+    session.missedHeartbeats = 0;
+
+    if (score >= 50 && session.tier === TIERS.TIER_1_SILENT_WATCH) {
+      resetCalmTimer(session);
+    }
+
+    addTimeline(session, 'ENCRYPTED_STREAM', `AES-GCM frame received (score: ${score})`);
+    broadcastSse(token, 'stream', {
+      token,
+      tier: session.tier,
+      stream: entry
+    });
+
+    return { ok: true, token, tier: session.tier, streamId: entry.id };
+  }
+
+  function recordHeartbeat(token) {
+    const session = requireSession(token);
+    session.lastHeartbeatAt = Date.now();
+    session.missedHeartbeats = 0;
+    session.updatedAt = new Date().toISOString();
+
+    broadcastSse(token, 'heartbeat', {
+      token,
+      tier: session.tier,
+      lastHeartbeatAt: new Date(session.lastHeartbeatAt).toISOString()
+    });
+
+    return {
+      ok: true,
+      token,
+      tier: session.tier,
+      missedHeartbeats: 0
+    };
+  }
+
+  function simulateHeartbeatLoss(token, missedCount = 2) {
+    const session = requireSession(token);
+    const count = Math.max(1, Number(missedCount) || 2);
+    session.missedHeartbeats = count;
+    addTimeline(session, 'HEARTBEAT_LOSS_SIMULATED', `Simulated ${count} missed heartbeats`);
+
+    if (count >= 2 && session.tier === TIERS.TIER_1_SILENT_WATCH) {
+      transitionToTier2(session, 'HEARTBEAT_LOST_2X');
+    }
+
+    return {
+      ok: true,
+      token,
+      tier: session.tier,
+      missedHeartbeats: session.missedHeartbeats
+    };
+  }
+
+  function processBleWitness(body = {}) {
+    let parsed;
+    try {
+      parsed = parseBleWitnessPayload(body);
+    } catch (err) {
+      err.statusCode = 400;
+      throw err;
+    }
+
+    let session = parsed.token ? sessions.get(parsed.token) : null;
+    if (!session) {
+      // Match by victimTokenHash prefix if an existing session matches
+      for (const candidate of sessions.values()) {
+        if (candidate.token.startsWith(parsed.victimTokenHash)) {
+          session = candidate;
+          break;
+        }
+      }
+    }
+
+    if (!session) {
+      const armed = armSession({
+        source: 'ble_witness',
+        threatScore: parsed.threatScore,
+        signals: parsed.signals,
+        token: parsed.token || undefined
+      });
+      session = sessions.get(armed.token);
+    }
+
+    session.bleWitnesses.push(parsed);
+    session.lastThreatScore = Math.max(session.lastThreatScore, parsed.threatScore);
+    addTimeline(
+      session,
+      'BLE_WITNESS_RELAY',
+      `24-byte blind relay from ${parsed.witnessId}${parsed.witnessGps ? ` @ (${parsed.witnessGps.lat}, ${parsed.witnessGps.lng})` : ''}`
+    );
+
+    transitionToTier2(session, 'BLE_WITNESS_OFFLINE_RELAY', {
+      witnessGps: parsed.witnessGps,
+      witnessId: parsed.witnessId
+    });
+
+    broadcastSse(session.token, 'ble_witness', {
+      token: session.token,
+      tier: session.tier,
+      witness: parsed
+    });
+
+    return {
+      ok: true,
+      token: session.token,
+      tier: session.tier,
+      blePacketBytes: parsed.byteLength,
+      witness: parsed
+    };
+  }
+
+  function escalateSession(token, { tier = TIERS.TIER_3_CRITICAL, reason = 'MANUAL_GUARDIAN_ESCALATION' } = {}) {
+    const session = requireSession(token);
+    const targetTier = tier === TIERS.TIER_2_ACTIVE_ESCALATION ? TIERS.TIER_2_ACTIVE_ESCALATION : TIERS.TIER_3_CRITICAL;
+
+    if (targetTier === TIERS.TIER_2_ACTIVE_ESCALATION) {
+      transitionToTier2(session, reason);
+    } else {
+      session.tier = TIERS.TIER_3_CRITICAL;
+      addTimeline(session, 'ESCALATED_TIER_3', reason);
+      const dispatches = dispatchForTier(session, config, TIERS.TIER_3_CRITICAL, { reason });
+      const entry = timers.get(session.token);
+      if (entry?.calmTimer) {
+        clearTimeout(entry.calmTimer);
+        entry.calmTimer = null;
+      }
+      broadcastSse(token, 'escalation', {
+        token,
+        tier: session.tier,
+        reason,
+        dispatches,
+        session: serializeSession(session)
+      });
+    }
+
+    return {
+      ok: true,
+      token,
+      tier: session.tier,
+      reason
+    };
+  }
+
+  function disguisedCheckIn(token, { template = 'calendar_meeting', message } = {}) {
+    const session = requireSession(token);
+    const disguisedText =
+      message ||
+      'Google Calendar: "Project Sync" starts in 10 mins — Tap "Running 10m late" if safe.';
+
+    const checkIn = {
+      id: crypto.randomUUID(),
+      timestamp: new Date().toISOString(),
+      template,
+      disguisedNotification: disguisedText,
+      status: 'SENT_DISGUISED'
+    };
+
+    session.checkIns.push(checkIn);
+    addTimeline(session, 'DISGUISED_CHECKIN', disguisedText);
+    broadcastSse(token, 'checkin', {
+      token,
+      tier: session.tier,
+      checkIn
+    });
+
+    return {
+      ok: true,
+      token,
+      tier: session.tier,
+      checkIn
+    };
+  }
+
+  function disarmSession(token, { reason = 'SAFE_DISARM' } = {}) {
+    const session = requireSession(token);
+    session.tier = TIERS.DISARMED;
+    addTimeline(session, 'DISARMED', reason);
+    const dispatches = dispatchForTier(session, config, TIERS.DISARMED, { reason });
+    clearSessionTimers(token);
+
+    broadcastSse(token, 'disarm', {
+      token,
+      tier: session.tier,
+      reason,
+      dispatches
+    });
+
+    return {
+      ok: true,
+      token,
+      tier: session.tier,
+      reason
+    };
+  }
+
+  function registerSseClient(token, res) {
+    const session = requireSession(token);
+    if (!sseClients.has(token)) {
+      sseClients.set(token, new Set());
+    }
+    sseClients.get(token).add(res);
+
+    res.write(`event: snapshot\ndata: ${JSON.stringify(serializeSession(session))}\n\n`);
+
+    return () => {
+      const set = sseClients.get(token);
+      if (set) {
+        set.delete(res);
+        if (set.size === 0) sseClients.delete(token);
+      }
+    };
+  }
+
+  function getSessionLogs(token) {
+    const session = requireSession(token);
+    return {
+      ok: true,
+      token,
+      tier: session.tier,
+      dispatches: session.dispatches,
+      timeline: session.timeline,
+      checkIns: session.checkIns,
+      bleWitnesses: session.bleWitnesses
+    };
+  }
+
+  function serializeSession(session) {
+    return {
+      token: session.token,
+      tier: session.tier,
+      source: session.source,
+      createdAt: session.createdAt,
+      updatedAt: session.updatedAt,
+      lastHeartbeatAt: new Date(session.lastHeartbeatAt).toISOString(),
+      missedHeartbeats: session.missedHeartbeats,
+      lastThreatScore: session.lastThreatScore,
+      signals: session.signals,
+      streamCount: session.streams.length,
+      latestStream: session.streams.at(-1) || null,
+      bleWitnessCount: session.bleWitnesses.length,
+      latestBleWitness: session.bleWitnesses.at(-1) || null,
+      dispatchCount: session.dispatches.length,
+      timeline: session.timeline
+    };
+  }
+
+  function listSessions() {
+    return Array.from(sessions.values()).map(serializeSession);
+  }
+
+  function shutdown() {
+    for (const token of timers.keys()) {
+      clearSessionTimers(token);
+    }
+    for (const clients of sseClients.values()) {
+      for (const res of clients) {
+        try {
+          res.end();
+        } catch {
+          // ignore
+        }
+      }
+    }
+    sseClients.clear();
+  }
+
+  return {
+    getConfig,
+    updateConfig,
+    armSession,
+    recordStream,
+    recordHeartbeat,
+    simulateHeartbeatLoss,
+    processBleWitness,
+    escalateSession,
+    disguisedCheckIn,
+    disarmSession,
+    registerSseClient,
+    getSessionLogs,
+    listSessions,
+    shutdown
+  };
+}

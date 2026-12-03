@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#060913" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+  <title>Chaitanya — Zero-Trace Digital Guardian</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background: radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.09), transparent 36%),
+                  radial-gradient(circle at 88% 18%, rgba(139, 92, 246, 0.10), transparent 40%),
+                  radial-gradient(circle at 50% 95%, rgba(16, 185, 129, 0.06), transparent 42%),
+                  linear-gradient(160deg, #060913 0%, #090e1c 48%, #0d1326 100%);
+      background-attachment: fixed;
+      color: #e2e8f0;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    }
+    .glass-card {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.025) 100%);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 20px 50px -15px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .glass-sub {
+      background: rgba(6, 10, 22, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .phone-bezel {
+      background: linear-gradient(145deg, #1e293b 0%, #090d16 50%, #1e293b 100%);
+      box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.12), inset 0 0 2px rgba(255, 255, 255, 0.15);
+    }
+    .leaflet-container {
+      background: #070b14;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    }
+    .leaflet-tile-pane {
+      filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(90%);
+    }
+    .scrollbar-thin::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .scrollbar-thin::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.35);
+    }
+    .scrollbar-thin::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.3);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col text-slate-200 antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
+
+  <!-- Top Navigation -->
+  <header class="border-b border-white/10 bg-[#060913]/80 backdrop-blur-xl sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[64px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+      <div class="flex items-center gap-2.5 sm:gap-3">
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-violet-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 ring-1 ring-white/20 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 9-7 10-3.5-1-7-5-7-10V7l7-4z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-none">Chaitanya</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-cyan-500/10 text-cyan-300 border border-cyan-400/20">E2EE</span>
+          </div>
+          <p class="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 sm:mt-1">Zero-Trace Covert Digital Guardian</p>
+        </div>
+      </div>
+
+      <!-- 3-Tab Switcher (wraps cleanly on 360px+ mobile) -->
+      <nav class="order-3 sm:order-2 w-full sm:w-auto flex items-center justify-between sm:justify-start bg-white/[0.04] p-1 rounded-2xl border border-white/10 backdrop-blur-md overflow-x-auto" aria-label="Views">
+        <button data-tab="victim" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+          Victim Mode
+        </button>
+        <button data-tab="guardian" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+          Guardian Live
+        </button>
+        <button data-tab="demo" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-3 sm:px-3.5 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+          Split Demo
+        </button>
+      </nav>
+
+      <!-- Global Privacy Pill + Install / Download Button -->
+      <div class="order-2 sm:order-3 flex items-center gap-2">
+        <span id="header-privacy-pill" class="hidden lg:inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-400/25 shadow-sm shadow-emerald-500/10">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span id="header-bytes-label">0 bytes uploaded</span>
+        </span>
+        <button id="btn-install-app" type="button" class="min-h-[44px] sm:min-h-[36px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-500/20 to-violet-500/20 hover:from-cyan-500/30 hover:to-violet-500/30 border border-cyan-400/30 text-cyan-200 text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+          </svg>
+          <span>Install / Download App</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+
+    <!-- ==================== VIEW 1: VICTIM MODE ==================== -->
+    <section id="view-victim" class="tab-view space-y-6">
+
+      <!-- Top Privacy + Action Hero Bar -->
+      <div class="glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="px-3.5 py-2 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 text-emerald-300 font-mono text-xs font-semibold flex items-center gap-2">
+            <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+            </svg>
+            <span>100% On-Device RAM Privacy:</span>
+            <span id="victim-bytes-badge" class="text-white font-bold">0 bytes uploaded</span>
+          </div>
+          <span class="text-xs text-slate-400 hidden xl:inline">Audio &amp; motion stay strictly in volatile RAM until wake-phrase or fusion arms AES-GCM.</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="btn-toggle-listen" class="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-semibold transition-all shadow-lg shadow-cyan-500/20 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-white animate-pulse"></span>
+            <span id="listen-btn-label">Start Edge Listener</span>
+          </button>
+          <button id="btn-lock-screen" class="px-4 py-2.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-100 text-xs font-semibold transition-all flex items-center gap-2">
+            <svg class="w-4 h-4 text-cyan-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+            Lock Phone Screen
+          </button>
+        </div>
+      </div>
+
+      <!-- Step 1: Explicit Permission Onboarding Card -->
+      <div class="glass-card rounded-3xl p-5 border-cyan-500/20">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-400/25">STEP 1</span>
+              <h2 class="text-sm font-bold text-white tracking-tight">Grant On-Device Sensor Permissions</h2>
+            </div>
+            <p class="text-xs text-slate-400">Enable Microphone (for RAM wake-phrase &amp; dB spike) and Location (for AES-GCM encrypted SOS coordinates) before locking your screen.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <!-- Mic Permission -->
+            <div class="flex items-center gap-2 glass-sub px-3 py-2 rounded-2xl">
+              <button id="btn-perm-mic" type="button" class="px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-cyan-200 text-xs font-semibold transition-all flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8" />
+                </svg>
+                Enable Microphone
+              </button>
+              <span id="perm-mic-status" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-800/80 text-slate-300 border border-white/10">Pending</span>
+            </div>
+
+            <!-- Location Permission -->
+            <div class="flex items-center gap-2 glass-sub px-3 py-2 rounded-2xl">
+              <button id="btn-perm-loc" type="button" class="px-3 py-1.5 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/30 text-violet-200 text-xs font-semibold transition-all flex items-center gap-1.5">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                Enable Location
+              </button>
+              <span id="perm-loc-status" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-slate-800/80 text-slate-300 border border-white/10">Pending</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Victim Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left: Setup Panel -->
+        <div class="lg:col-span-5 glass-card rounded-3xl p-6 space-y-5">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-white tracking-tight">Guardian Setup</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Configure covert trigger &amp; trusted escalation circles</p>
+            </div>
+            <span id="config-save-status" class="px-2.5 py-1 rounded-full text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 font-mono hidden">Saved</span>
+          </div>
+
+          <form id="config-form" class="space-y-4">
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">Custom Covert Wake-Phrase</label>
+              <input id="input-wake-phrase" type="text" value="Mummy aaj late ho jaungi"
+                class="w-full px-3.5 py-2.5 rounded-2xl bg-[#060a16]/80 border border-white/10 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400/60 focus:ring-2 focus:ring-cyan-500/20 transition"
+                placeholder="e.g. Mummy aaj late ho jaungi" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1.5">Circle 1 (Primary)</label>
+                <input id="input-circle1" type="text" value="+91-9876543210 (Maa)"
+                  class="w-full px-3.5 py-2.5 rounded-2xl bg-[#060a16]/80 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400/60 transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1.5">Circle 2 (Secondary)</label>
+                <input id="input-circle2" type="text" value="+91-9123456780 (Didi)"
+                  class="w-full px-3.5 py-2.5 rounded-2xl bg-[#060a16]/80 border border-white/10 text-xs text-white focus:outline-none focus:border-cyan-400/60 transition" />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1.5">Campus / Security Webhook</label>
+              <input id="input-webhook" type="text" value="https://security.campus.local/sos-hook"
+                class="w-full px-3.5 py-2.5 rounded-2xl bg-[#060a16]/80 border border-white/10 text-xs font-mono text-slate-300 focus:outline-none focus:border-cyan-400/60 transition" />
+            </div>
+
+            <button type="submit" class="w-full py-2.5 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-white text-xs font-semibold transition-all">
+              Save Wake-Phrase &amp; Circle Config
+            </button>
+          </form>
+        </div>
+
+        <!-- Right: On-Device Edge Engine -->
+        <div class="lg:col-span-7 glass-card rounded-3xl p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-bold text-white tracking-tight">On-Device Edge Engine</h2>
+              <p class="text-xs text-slate-400 mt-0.5">Web Speech API + WebAudio AnalyserNode + DeviceMotion Fusion</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-sim-voice" class="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-400 hover:to-pink-500 text-white text-xs font-semibold transition-all shadow-lg shadow-rose-500/20">
+                Simulate Voice Phrase
+              </button>
+              <button id="btn-sim-spike" class="px-3.5 py-2 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 text-xs font-semibold transition-all">
+                Simulate Jolt + dB Spike
+              </button>
+            </div>
+          </div>
+
+          <!-- Threat Confidence Score -->
+          <div class="glass-sub p-4 rounded-2xl space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-slate-300">Threat Confidence Score</span>
+              <span id="victim-threat-score" class="text-lg font-mono font-bold text-emerald-400">0 / 100</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden ring-1 ring-white/5">
+              <div id="victim-threat-bar" class="h-full bg-emerald-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <!-- Sensors Grid -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <!-- Decibel Meter -->
+            <div class="glass-sub p-4 rounded-2xl space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-300">WebAudio AnalyserNode</span>
+                <span id="victim-db-val" class="text-xs font-mono font-semibold text-cyan-300">28 dB</span>
+              </div>
+              <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+                <div id="victim-db-bar" class="h-full bg-gradient-to-r from-cyan-500 to-indigo-500 transition-all duration-150 rounded-full" style="width: 24%"></div>
+              </div>
+              <p class="text-[11px] text-slate-500">Spike threshold: &gt; 75 dB</p>
+            </div>
+
+            <!-- DeviceMotion Jolt -->
+            <div class="glass-sub p-4 rounded-2xl space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-slate-300">DeviceMotion Jolt Sensor</span>
+                <span id="victim-jolt-val" class="text-xs font-mono font-semibold text-violet-300">0.20 m/s²</span>
+              </div>
+              <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+                <div id="victim-jolt-bar" class="h-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-150 rounded-full" style="width: 4%"></div>
+              </div>
+              <p class="text-[11px] text-slate-500">Grab/smash threshold: &gt; 12 m/s²</p>
+            </div>
+          </div>
+
+          <!-- Live Transcript & Covert E2EE Status -->
+          <div class="glass-sub p-3.5 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div class="truncate">
+              <span class="text-slate-500">RAM Transcript Buffer:</span>
+              <span id="victim-transcript" class="font-mono text-slate-200 ml-1.5 italic">Listening passively...</span>
+            </div>
+            <span id="victim-arm-status" class="font-mono text-slate-400 shrink-0">Status: Standby</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: GUARDIAN LIVE DASHBOARD ==================== -->
+    <section id="view-guardian" class="tab-view hidden space-y-6">
+      <!-- Connection & Action Bar -->
+      <div class="glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-slate-300 font-semibold">Session Token:</span>
+            <input id="guardian-token-input" type="text" placeholder="Auto-filled on SOS or paste token"
+              class="px-3.5 py-2 rounded-2xl bg-[#060a16]/80 border border-white/10 text-xs font-mono text-white w-56 focus:outline-none focus:border-cyan-400/60" />
+            <button id="btn-connect-sse" class="px-4 py-2 rounded-2xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-semibold transition-all shadow-lg shadow-cyan-500/20">
+              Connect SSE
+            </button>
+          </div>
+          <span id="guardian-sse-status" class="text-xs font-mono text-slate-400">SSE: Disconnected</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-guardian-checkin" class="px-3.5 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-semibold transition-all">
+            Disguised Check-In
+          </button>
+          <button id="btn-guardian-tier3" class="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-semibold transition-all shadow-lg shadow-rose-500/20">
+            Escalate to Tier 3
+          </button>
+          <button id="btn-guardian-disarm" class="px-3.5 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/30 text-emerald-200 text-xs font-semibold transition-all">
+            Disarm
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="glass-card rounded-3xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Escalation Tier</p>
+            <p class="text-xs text-slate-500 mt-0.5">Autonomous state machine</p>
+          </div>
+          <span id="guardian-tier-badge" class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+            IDLE
+          </span>
+        </div>
+
+        <div class="glass-card rounded-3xl p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Live Threat Score</span>
+            <span id="guardian-threat-score" class="text-base font-mono font-bold text-slate-100">0 / 100</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+            <div id="guardian-threat-bar" class="h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-300 rounded-full" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-3xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Payload Security</p>
+            <p class="text-xs text-slate-400 mt-0.5 font-mono">Zero-Knowledge Server</p>
+          </div>
+          <span class="px-3 py-1 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-xs font-mono text-emerald-300">
+            AES-GCM-256 E2EE
+          </span>
+        </div>
+      </div>
+
+      <!-- Map + Telemetry -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Leaflet Map -->
+        <div class="lg:col-span-7 glass-card rounded-3xl p-5 flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h2 class="text-sm font-bold text-white">Live Encrypted GPS Map</h2>
+              <p id="guardian-gps-readout" class="text-xs font-mono text-slate-400 mt-0.5">Waiting for AES-GCM encrypted stream...</p>
+            </div>
+            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
+          </div>
+          <div id="guardian-map" class="w-full h-80 sm:h-96 rounded-2xl border border-white/10 z-10 overflow-hidden"></div>
+        </div>
+
+        <!-- Right Column: Timeline & Ghost Dispatch Feed -->
+        <div class="lg:col-span-5 space-y-5">
+          <!-- Signal Timeline -->
+          <div class="glass-card rounded-3xl p-5">
+            <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Signal &amp; Escalation Timeline</h3>
+            <ul id="guardian-timeline" class="space-y-2.5 max-h-44 overflow-y-auto scrollbar-thin text-xs font-mono">
+              <li class="text-slate-500">No signals recorded yet.</li>
+            </ul>
+          </div>
+
+          <!-- Server Ghost Dispatch Feed -->
+          <div class="glass-card rounded-3xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider">Server Ghost Dispatch Feed</h3>
+              <span class="text-[10px] font-mono text-cyan-300/80 bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-400/20">0 trace on victim phone</span>
+            </div>
+            <div id="guardian-dispatch-feed" class="space-y-2.5 max-h-48 overflow-y-auto scrollbar-thin text-xs">
+              <p class="text-slate-500 font-mono">Waiting for server dispatch events...</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: SPLIT-SCREEN HACKATHON DEMO ==================== -->
+    <section id="view-demo" class="tab-view hidden space-y-6">
+      <!-- Quick Demo Controls -->
+      <div class="glass-card rounded-3xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="text-sm font-bold text-white">90-Second Hackathon Split-Screen Demo</h2>
+          <p class="text-xs text-slate-400 mt-0.5">Left: Victim Locked Phone (0 visual change) &bull; Right: Guardian Live Dashboard (SSE + AES-GCM)</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="demo-btn-wake" class="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-400 hover:to-pink-500 text-white text-xs font-semibold transition-all shadow-lg shadow-rose-500/20">
+            1. Trigger Wake-Phrase
+          </button>
+          <button id="demo-btn-smash" class="px-3.5 py-2 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-amber-200 text-xs font-semibold transition-all">
+            2. Simulate Phone Smash (HB Lost)
+          </button>
+          <button id="demo-btn-ble" class="px-3.5 py-2 rounded-2xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/30 text-violet-200 text-xs font-semibold transition-all">
+            3. Blind BLE Witness Relay
+          </button>
+          <button id="demo-btn-checkin" class="px-3.5 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 text-sky-200 text-xs font-semibold transition-all">
+            Disguised Check-In
+          </button>
+          <button id="demo-btn-tier3" class="px-3.5 py-2 rounded-2xl bg-red-600 hover:bg-red-500 text-white text-xs font-semibold transition-all">
+            Escalate Tier 3
+          </button>
+          <button id="demo-btn-reset" class="px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-slate-200 text-xs font-semibold transition-all">
+            Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Side-by-Side Split -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left: Victim Locked Phone -->
+        <div class="lg:col-span-4 flex flex-col items-center space-y-3">
+          <div class="w-full flex items-center justify-between px-2">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-300">Victim Phone (Locked)</span>
+            <span id="demo-victim-telemetry" class="text-[11px] font-mono text-emerald-300">RAM: 0 bytes uploaded</span>
+          </div>
+
+          <!-- Realistic Modern Smartphone Bezel -->
+          <div class="phone-bezel w-full max-w-[296px] h-[520px] sm:h-[575px] rounded-[46px] p-[9px] relative select-none">
+            <!-- Side hardware buttons -->
+            <div class="absolute -right-[3px] top-28 w-[3px] h-14 bg-slate-600 rounded-r"></div>
+            <div class="absolute -left-[3px] top-24 w-[3px] h-10 bg-slate-600 rounded-l"></div>
+            <div class="absolute -left-[3px] top-36 w-[3px] h-10 bg-slate-600 rounded-l"></div>
+
+            <!-- Inner OLED Screen (stays 100% unchanged on SOS!) -->
+            <div class="w-full h-full rounded-[38px] bg-black overflow-hidden flex flex-col justify-between p-6 relative">
+              <!-- Status Bar + Punch-hole Camera -->
+              <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium z-10">
+                <span>5G</span>
+                <div class="w-16 h-4 bg-slate-950 rounded-full border border-slate-800/80 flex items-center justify-end pr-1.5">
+                  <span class="w-2 h-2 rounded-full bg-slate-800"></span>
+                </div>
+                <span class="flex items-center gap-1">
+                  <span class="inline-block w-4 h-2.5 border border-slate-500 rounded-[2px] p-[1px]">
+                    <span class="block h-full w-4/5 bg-slate-400 rounded-[1px]"></span>
+                  </span>
+                  84%
+                </span>
+              </div>
+
+              <!-- Center Lock Screen Clock -->
+              <div class="text-center my-auto space-y-1.5">
+                <div class="lock-clock text-6xl font-extralight tracking-tight text-slate-100">09:42</div>
+                <div class="lock-date text-xs text-slate-500 font-medium">Thu, 3 Dec</div>
+              </div>
+
+              <!-- Bottom Lock Icon (Zero SOS indication) -->
+              <div class="flex flex-col items-center gap-3 pb-1">
+                <div class="w-10 h-10 rounded-full border border-slate-800 bg-slate-950/60 flex items-center justify-center text-slate-500">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
+                </div>
+                <span class="text-[10px] text-slate-600 tracking-wide">Emergency call</span>
+                <div class="w-24 h-1 rounded-full bg-slate-800 mt-1"></div>
+              </div>
+            </div>
+          </div>
+
+          <p class="text-[11px] text-slate-400 text-center max-w-xs">
+            Notice: Even when Wake-Phrase fires, the victim's locked screen shows <strong class="text-slate-200">0 popups, 0 vibrations, 0 alerts</strong>.
+          </p>
+        </div>
+
+        <!-- Right: Guardian Live Dashboard -->
+        <div class="lg:col-span-8 space-y-5">
+          <div class="glass-card rounded-3xl p-5 space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-3">
+                <span id="demo-tier-badge" class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                  IDLE
+                </span>
+                <span id="demo-threat-score" class="text-xs font-mono font-semibold text-slate-200">Threat: 0/100</span>
+              </div>
+              <span id="demo-gps-readout" class="text-xs font-mono text-cyan-300/90">Waiting for E2EE stream...</span>
+            </div>
+            <div id="demo-map" class="w-full h-72 rounded-2xl border border-white/10 z-10 overflow-hidden"></div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div class="glass-card rounded-3xl p-5">
+              <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Signal Timeline</h3>
+              <ul id="demo-timeline" class="space-y-2 max-h-44 overflow-y-auto scrollbar-thin text-xs font-mono">
+                <li class="text-slate-500">Awaiting demo trigger...</li>
+              </ul>
+            </div>
+            <div class="glass-card rounded-3xl p-5">
+              <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3">Server Ghost Dispatch Feed</h3>
+              <div id="demo-dispatch-feed" class="space-y-2 max-h-44 overflow-y-auto scrollbar-thin text-xs">
+                <p class="text-slate-500 font-mono">No dispatches yet.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== FULL-SCREEN COVERT LOCKED OVERLAY (VICTIM MODE) ==================== -->
+  <!-- Realistic smartphone lock bezel; stays 100% visually unchanged when wake-phrase triggers! -->
+  <div id="covert-lock-overlay" class="fixed inset-0 z-50 bg-[#04060c]/95 backdrop-blur-xl hidden items-center justify-center p-3 sm:p-4 select-none">
+    <div class="phone-bezel w-full max-w-[340px] h-[88vh] max-h-[660px] rounded-[46px] sm:rounded-[50px] p-[9px] sm:p-[10px] relative">
+      <div class="w-full h-full rounded-[38px] sm:rounded-[42px] bg-black overflow-hidden flex flex-col justify-between p-6 sm:p-7">
+        <div class="flex items-center justify-between text-xs text-slate-400 font-medium">
+          <span>5G</span>
+          <div class="w-20 h-4 bg-slate-950 rounded-full border border-slate-800/80"></div>
+          <span>84%</span>
+        </div>
+
+        <div class="text-center my-auto space-y-2">
+          <div class="lock-clock text-6xl sm:text-7xl font-extralight tracking-tight text-slate-100">09:42</div>
+          <div class="lock-date text-sm text-slate-500 font-medium">Thu, 3 Dec</div>
+        </div>
+
+        <div class="flex flex-col items-center gap-3 pb-2">
+          <button id="btn-demo-trigger-hidden" class="opacity-0 w-16 h-6 cursor-default" aria-hidden="true" tabindex="-1"></button>
+          <div class="w-11 h-11 rounded-full border border-slate-800 bg-slate-950/60 flex items-center justify-center text-slate-500">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          </div>
+          <button id="btn-unlock-screen" class="min-h-[44px] text-xs text-slate-500 hover:text-slate-300 transition px-4 py-2 rounded-full">
+            Swipe / Click to Unlock
+          </button>
+          <div class="w-28 h-1 rounded-full bg-slate-800"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== INSTALL / DOWNLOAD APP MODAL ==================== -->
+  <div id="install-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-md hidden items-center justify-center p-4">
+    <div class="glass-card w-full max-w-md rounded-3xl p-6 space-y-5 relative">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-white">Install or Download Chaitanya</h2>
+          <p class="text-xs text-slate-400 mt-1">Run Chaitanya as a standalone mobile/desktop app or install the Android background service.</p>
+        </div>
+        <button id="btn-close-install-modal" type="button" class="min-h-[40px] min-w-[40px] rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-300 flex items-center justify-center" aria-label="Close modal">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Option A: PWA Install -->
+      <div class="glass-sub rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-cyan-300 uppercase tracking-wider">Option 1: Web App (PWA)</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">Android / iOS / Desktop</span>
+        </div>
+        <p id="pwa-install-hint" class="text-xs text-slate-400 leading-relaxed">
+          Install directly from your browser with offline caching &amp; full-screen standalone mode. On iOS Safari: tap <strong>Share &rarr; Add to Home Screen</strong>. On Chrome/Edge: tap Install below or use the browser menu.
+        </p>
+        <button id="btn-pwa-install-confirm" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white text-xs font-semibold transition-all shadow-lg shadow-cyan-500/20">
+          Add to Home Screen / Install PWA
+        </button>
+      </div>
+
+      <!-- Option B: Android Background Service Bundle -->
+      <div class="glass-sub rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-violet-300 uppercase tracking-wider">Option 2: Android Native Service</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-300 border border-violet-400/25">Screen-Off Wake</span>
+        </div>
+        <p class="text-xs text-slate-400 leading-relaxed">
+          Download the Kotlin Android Studio bundle (<code class="text-slate-200 font-mono">MainActivity.kt</code> + <code class="text-slate-200 font-mono">ChaitanyaWakeService.kt</code>) for locked-screen background voice activation.
+        </p>
+        <a href="/downloads/chaitanya-android.zip" download="chaitanya-android.zip" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-white text-xs font-semibold transition-all flex items-center justify-center gap-2">
+          <svg class="w-4 h-4 text-violet-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
+          </svg>
+          Download chaitanya-android.zip
+        </a>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=3"></script>
+</body>
+</html>

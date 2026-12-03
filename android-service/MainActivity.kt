@@ -1,0 +1,132 @@
+package com.chaitanya.guardian
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.webkit.GeolocationPermissions
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+
+/**
+ * MainActivity
+ *
+ * WebView wrapper for Chaitanya that:
+ * 1. Requests runtime RECORD_AUDIO, ACCESS_FINE_LOCATION (and POST_NOTIFICATIONS on API 33+) permissions.
+ * 2. Starts ChaitanyaWakeService as a ForegroundService so offline wake-phrase listening
+ *    continues even when the screen is off/locked.
+ * 3. Loads the Chaitanya web app in a configured WebView.
+ */
+class MainActivity : Activity() {
+
+    companion object {
+        private const val REQUEST_PERMISSIONS_CODE = 2001
+        private const val DEFAULT_WEB_URL = "http://10.0.2.2:3000"
+    }
+
+    private lateinit var webView: WebView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        webView = WebView(this)
+        setContentView(webView)
+        configureWebView()
+
+        if (hasCorePermissions()) {
+            startWakeService()
+        } else {
+            requestRequiredPermissions()
+        }
+
+        val prefs = getSharedPreferences(ChaitanyaWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+        val serverUrl = prefs.getString(ChaitanyaWakeService.KEY_SERVER_URL, DEFAULT_WEB_URL)
+            ?: DEFAULT_WEB_URL
+        webView.loadUrl(serverUrl)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureWebView() {
+        webView.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            setGeolocationEnabled(true)
+        }
+        webView.webViewClient = WebViewClient()
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                request?.grant(request.resources)
+            }
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?
+            ) {
+                callback?.invoke(origin, true, false)
+            }
+        }
+    }
+
+    private fun hasCorePermissions(): Boolean {
+        val audioGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        val locationGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        return audioGranted && locationGranted
+    }
+
+    private fun requestRequiredPermissions() {
+        val permissions = mutableListOf(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        ActivityCompat.requestPermissions(
+            this,
+            permissions.toTypedArray(),
+            REQUEST_PERMISSIONS_CODE
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_PERMISSIONS_CODE && hasCorePermissions()) {
+            startWakeService()
+        }
+    }
+
+    private fun startWakeService() {
+        val serviceIntent = Intent(this, ChaitanyaWakeService::class.java)
+        ContextCompat.startForegroundService(this, serviceIntent)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
+        }
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "chaitanya",
+  "version": "1.0.0",
+  "description": "Chaitanya — Zero-Touch Covert Digital Guardian Backend (PS 02)",
+  "type": "module",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/api.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
