@@ -26,16 +26,40 @@ function normalizeContactList(list) {
     .filter(Boolean);
 }
 
-function isTwilioConfigured() {
+export function formatE164(raw) {
+  if (!raw) return '';
+  const cleaned = String(raw).replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) return cleaned;
+  if (cleaned.length === 10) return `+91${cleaned}`;
+  return `+${cleaned}`;
+}
+
+function isTwilioWhatsAppConfigured() {
   return Boolean(
     process.env.TWILIO_ACCOUNT_SID &&
     process.env.TWILIO_AUTH_TOKEN &&
-    process.env.TWILIO_FROM_NUMBER
+    (process.env.TWILIO_WHATSAPP_FROM || process.env.TWILIO_FROM_NUMBER)
   );
 }
 
+function isMetaWhatsAppConfigured() {
+  return Boolean(
+    process.env.WHATSAPP_CLOUD_TOKEN &&
+    process.env.WHATSAPP_PHONE_NUMBER_ID
+  );
+}
+
+function getDeliveryMode(channel) {
+  if (channel === 'whatsapp') {
+    if (isMetaWhatsAppConfigured()) return 'live_meta_whatsapp';
+    if (isTwilioWhatsAppConfigured()) return 'live_twilio_whatsapp';
+  }
+  if (isTwilioWhatsAppConfigured()) return 'live_twilio_sms';
+  return 'simulated_dispatch';
+}
+
 function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
-  const twilioConfigured = isTwilioConfigured();
   return {
     id: crypto.randomUUID(),
     timestamp: new Date().toISOString(),
@@ -45,10 +69,69 @@ function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
     recipient,
     reason,
     payload,
-    deliveryMode: twilioConfigured ? 'live_twilio_sms' : 'simulated_dispatch',
+    deliveryMode: getDeliveryMode(channel),
     victimPhoneTrace: false,
     status: 'DISPATCHED_SERVER_SIDE'
   };
+}
+
+/**
+ * Actually sends WhatsApp messages via Twilio WhatsApp Sandbox/API or Meta Cloud API
+ * when credentials are present in environment variables.
+ */
+export async function deliverExternalWhatsApp(logs = []) {
+  const whatsappLogs = (logs || []).filter((l) => l.channel === 'whatsapp');
+  if (!whatsappLogs.length) return;
+
+  const useMeta = isMetaWhatsAppConfigured();
+  const useTwilio = isTwilioWhatsAppConfigured();
+  if (!useMeta && !useTwilio) return;
+
+  await Promise.all(
+    whatsappLogs.map(async (entry) => {
+      const toE164 = formatE164(entry.recipient);
+      const bodyText = entry.payload?.message || entry.payload?.body || 'help me now';
+      if (!toE164) return;
+
+      try {
+        if (useMeta) {
+          const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+          const res = await fetch(`https://graph.facebook.com/v19.0/${phoneId}/messages`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${process.env.WHATSAPP_CLOUD_TOKEN}`,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              messaging_product: 'whatsapp',
+              to: toE164.replace(/^\+/, ''),
+              type: 'text',
+              text: { body: bodyText }
+            })
+          });
+          entry.status = res.ok ? 'SENT_WHATSAPP_META' : `META_HTTP_${res.status}`;
+        } else if (useTwilio) {
+          const sid = process.env.TWILIO_ACCOUNT_SID;
+          const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
+          const rawFrom = process.env.TWILIO_WHATSAPP_FROM || process.env.TWILIO_FROM_NUMBER;
+          const fromWa = rawFrom.startsWith('whatsapp:') ? rawFrom : `whatsapp:${formatE164(rawFrom)}`;
+          const toWa = `whatsapp:${toE164}`;
+          const form = new URLSearchParams({ From: fromWa, To: toWa, Body: bodyText });
+          const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Basic ${auth}`,
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: form.toString()
+          });
+          entry.status = res.ok ? 'SENT_WHATSAPP_TWILIO' : `TWILIO_HTTP_${res.status}`;
+        }
+      } catch (err) {
+        entry.status = `DISPATCH_ERROR: ${err.message}`;
+      }
+    })
+  );
 }
 
 /**

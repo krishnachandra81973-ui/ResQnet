@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEscalationEngine } from './escalationEngine.js';
+import { deliverExternalWhatsApp } from './ghostDispatch.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,9 +52,11 @@ export function createApp(options = {}) {
     res.json({ ok: true, config });
   });
 
-  app.post('/api/arm', (req, res, next) => {
+  app.post('/api/arm', async (req, res, next) => {
     try {
       const result = engine.armSession(req.body || {});
+      const logsData = engine.getSessionLogs(result.token);
+      await deliverExternalWhatsApp(logsData.dispatches);
       res.json(result);
     } catch (err) {
       next(err);
