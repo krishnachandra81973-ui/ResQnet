@@ -40,7 +40,7 @@ export function createApp(options = {}) {
   );
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, service: 'chaitanya', timestamp: new Date().toISOString() });
+    res.json({ ok: true, service: 'resqnet', timestamp: new Date().toISOString() });
   });
 
   app.get('/api/config', (_req, res) => {
@@ -203,7 +203,7 @@ if (isDirectRun) {
   const port = Number(process.env.PORT || 3000);
   const { app } = createApp();
   app.listen(port, () => {
-    console.log(`Chaitanya server listening on http://localhost:${port}`);
+    console.log(`ResQnet server listening on http://localhost:${port}`);
   });
 }
 

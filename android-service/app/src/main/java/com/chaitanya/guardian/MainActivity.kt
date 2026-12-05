@@ -23,17 +23,17 @@ import androidx.core.content.ContextCompat
 /**
  * MainActivity
  *
- * WebView wrapper for Chaitanya that:
+ * WebView wrapper for ResQnet that:
  * 1. Requests runtime RECORD_AUDIO, ACCESS_FINE_LOCATION (and POST_NOTIFICATIONS on API 33+) permissions.
- * 2. Starts ChaitanyaWakeService as a ForegroundService so offline wake-phrase listening
+ * 2. Starts ResQnetWakeService as a ForegroundService so offline wake-phrase listening
  *    continues even when the screen is off/locked.
- * 3. Loads the Chaitanya web app in a configured WebView.
+ * 3. Loads the ResQnet web app in a configured WebView.
  */
 class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_PERMISSIONS_CODE = 2001
-        private const val DEFAULT_WEB_URL = "https://chaitanya-beta-ivory.vercel.app"
+        private const val DEFAULT_WEB_URL = "https://resqnet-beta-ivory.vercel.app"
     }
 
     private lateinit var webView: WebView
@@ -51,8 +51,8 @@ class MainActivity : Activity() {
             requestRequiredPermissions()
         }
 
-        val prefs = getSharedPreferences(ChaitanyaWakeService.PREFS_NAME, Context.MODE_PRIVATE)
-        val serverUrl = prefs.getString(ChaitanyaWakeService.KEY_SERVER_URL, DEFAULT_WEB_URL)
+        val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+        val serverUrl = prefs.getString(ResQnetWakeService.KEY_SERVER_URL, DEFAULT_WEB_URL)
             ?: DEFAULT_WEB_URL
         webView.loadUrl(serverUrl)
     }
@@ -65,7 +65,7 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
             setGeolocationEnabled(true)
         }
-        webView.addJavascriptInterface(ChaitanyaBridge(), "ChaitanyaBridge")
+        webView.addJavascriptInterface(ResQnetBridge(), "ResQnetBridge")
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
@@ -114,16 +114,16 @@ class MainActivity : Activity() {
         )
     }
 
-    inner class ChaitanyaBridge {
+    inner class ResQnetBridge {
         @JavascriptInterface
         fun saveConfig(wakePhrase: String?, circle1Phone: String?, circle2Phone: String?) {
-            val prefs = getSharedPreferences(ChaitanyaWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().apply {
                 if (!wakePhrase.isNullOrBlank()) {
-                    putString(ChaitanyaWakeService.KEY_WAKE_PHRASE, wakePhrase.trim())
+                    putString(ResQnetWakeService.KEY_WAKE_PHRASE, wakePhrase.trim())
                 }
-                putString(ChaitanyaWakeService.KEY_CIRCLE1_PHONE, circle1Phone?.trim() ?: "")
-                putString(ChaitanyaWakeService.KEY_CIRCLE2_PHONE, circle2Phone?.trim() ?: "")
+                putString(ResQnetWakeService.KEY_CIRCLE1_PHONE, circle1Phone?.trim() ?: "")
+                putString(ResQnetWakeService.KEY_CIRCLE2_PHONE, circle2Phone?.trim() ?: "")
                 apply()
             }
             if (hasCorePermissions()) {
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
 
     private fun startWakeService() {
         try {
-            val serviceIntent = Intent(this, ChaitanyaWakeService::class.java)
+            val serviceIntent = Intent(this, ResQnetWakeService::class.java)
             ContextCompat.startForegroundService(this, serviceIntent)
         } catch (_: Exception) {
         }

@@ -1,5 +1,5 @@
 /**
- * Chaitanya On-Device Edge Engine
+ * ResQnet On-Device Edge Engine
  * Runs 100% in browser RAM:
  *  - Web Speech API SpeechRecognition for Wake-Phrase keyword spotting
  *  - WebAudio AnalyserNode for decibel-spike detection

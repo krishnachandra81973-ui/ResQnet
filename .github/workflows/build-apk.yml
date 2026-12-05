@@ -1,4 +1,4 @@
-name: Build Chaitanya Android APK
+name: Build ResQnet Android APK
 
 on:
   push:
@@ -49,23 +49,23 @@ jobs:
           fi
           rm -rf /tmp/vosk-model-small-en-us-0.15.zip /tmp/vosk-unpack
 
-      - name: Build Chaitanya Debug APK
+      - name: Build ResQnet Debug APK
         run: gradle -p android-service assembleDebug --no-daemon
 
-      - name: Prepare Chaitanya.apk
-        run: cp android-service/app/build/outputs/apk/debug/app-debug.apk Chaitanya.apk
+      - name: Prepare ResQnet.apk
+        run: cp android-service/app/build/outputs/apk/debug/app-debug.apk ResQnet.apk
 
       - name: Upload APK Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Chaitanya-Android-APK
+          name: ResQnet-Android-APK
           path: android-service/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Publish Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Chaitanya Android APK (Latest)
-          body: Automated Android APK build for Chaitanya (includes locked-screen Vosk wake-phrase service + Direct SIM Auto-SMS).
-          files: Chaitanya.apk
+          name: ResQnet Android APK (Latest)
+          body: Automated Android APK build for ResQnet (includes locked-screen Vosk wake-phrase service + Direct SIM Auto-SMS).
+          files: ResQnet.apk
           prerelease: false

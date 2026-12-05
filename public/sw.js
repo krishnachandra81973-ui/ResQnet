@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chaitanya-v10';
+const CACHE_NAME = 'resqnet-v10';
 const CORE_ASSETS = [
   '/',
   '/index.html',

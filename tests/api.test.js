@@ -25,7 +25,7 @@ async function api(baseUrl, path, { method = 'GET', body } = {}) {
   return { status: res.status, data };
 }
 
-describe('Chaitanya Backend API Lifecycle', () => {
+describe('ResQnet Backend API Lifecycle', () => {
   let server;
   let engine;
   let baseUrl;
@@ -250,7 +250,7 @@ describe('Chaitanya Backend API Lifecycle', () => {
   });
 
   it('persists config/sessions across serverless instances and dispatches "help me now" + Google Maps URL to 8218163693', async () => {
-    const tmpStore = path.join(os.tmpdir(), `chaitanya-test-${Date.now()}.json`);
+    const tmpStore = path.join(os.tmpdir(), `resqnet-test-${Date.now()}.json`);
     const instA = await startTestServer({ storePath: tmpStore });
     const instB = await startTestServer({ storePath: tmpStore });
 

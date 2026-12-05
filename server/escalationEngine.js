@@ -18,7 +18,7 @@ export function createEscalationEngine(options = {}) {
   const storePath =
     options.storePath !== undefined
       ? options.storePath
-      : (process.env.CHAITANYA_STORE_PATH || '/tmp/chaitanya_store.json');
+      : (process.env.CHAITANYA_STORE_PATH || '/tmp/resqnet_store.json');
 
   const config = {
     wakePhrase: 'Check the blue notebook',
@@ -31,7 +31,7 @@ export function createEscalationEngine(options = {}) {
       circle2: [
         { name: 'Didi (Circle 2)', phone: '+91-9876543211', whatsapp: '+91-9876543211', email: 'didi@example.com' }
       ],
-      securityWebhook: 'https://campus-security.local/webhook/chaitanya-sos'
+      securityWebhook: 'https://campus-security.local/webhook/resqnet-sos'
     }
   };
 

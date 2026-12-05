@@ -221,7 +221,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
             reason,
             payload: {
               to: contact.email,
-              subject: `[Chaitanya Tier 2] Active Escalation (${session.token.slice(0, 8)})`,
+              subject: `[ResQnet Tier 2] Active Escalation (${session.token.slice(0, 8)})`,
               body: `Reason: ${reason}.${witnessNote} View live encrypted telemetry at ${dashboardUrl}`
             }
           })
@@ -281,7 +281,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
           payload: {
             to: contact.whatsapp || contact.phone || contact.name,
             contactName: contact.name,
-            message: `[Chaitanya] Session ${session.token.slice(0, 8)} closed (${reason}). Victim marked safe.`
+            message: `[ResQnet] Session ${session.token.slice(0, 8)} closed (${reason}). Victim marked safe.`
           }
         })
       );

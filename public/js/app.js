@@ -6,10 +6,10 @@ import {
 import { EdgeEngine } from './edgeEngine.js';
 import { GoogleMapView } from './map.js';
 
-const PERM_STORAGE_KEY = 'chaitanya_permissions';
-const GPS_STORAGE_KEY = 'chaitanya_last_gps';
-const CONFIG_STORAGE_KEY = 'chaitanya_config';
-const ACCOUNT_STORAGE_KEY = 'chaitanya_account';
+const PERM_STORAGE_KEY = 'resqnet_permissions';
+const GPS_STORAGE_KEY = 'resqnet_last_gps';
+const CONFIG_STORAGE_KEY = 'resqnet_config';
+const ACCOUNT_STORAGE_KEY = 'resqnet_account';
 
 // ==================== STATE ====================
 const state = {
@@ -608,8 +608,8 @@ function normalizePhoneInput(raw) {
 
 function syncAndroidBridge(wakePhrase, circle1, circle2) {
   try {
-    if (window.ChaitanyaBridge && typeof window.ChaitanyaBridge.saveConfig === 'function') {
-      window.ChaitanyaBridge.saveConfig(
+    if (window.ResQnetBridge && typeof window.ResQnetBridge.saveConfig === 'function') {
+      window.ResQnetBridge.saveConfig(
         wakePhrase || '',
         normalizePhoneInput(circle1),
         normalizePhoneInput(circle2)

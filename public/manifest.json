@@ -1,6 +1,6 @@
 {
-  "name": "Chaitanya — Zero-Trace Digital Guardian",
-  "short_name": "Chaitanya",
+  "name": "ResQnet — Zero-Trace Digital Guardian",
+  "short_name": "ResQnet",
   "description": "Covert on-device wake-phrase & E2EE digital guardian",
   "start_url": "/",
   "scope": "/",

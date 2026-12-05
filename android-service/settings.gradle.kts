@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Chaitanya"
+rootProject.name = "ResQnet"
 include(":app")

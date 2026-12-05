@@ -1,8 +1,8 @@
-# Chaitanya — Locked-Screen Covert Guardian & Dead-Man Escalation Engine
+# ResQnet — Locked-Screen Covert Guardian & Dead-Man Escalation Engine
 
 **Problem Statement 02: Digital Guardian — The Threat Within**
 
-Chaitanya is a zero-trace, covert personal safety system built for threats where the attacker is physically next to the victim or has access to their phone. Unlike traditional SOS apps (obvious fake calculators, loud alarms, or SMS alerts that leave forensic traces in the Sent folder), Chaitanya listens **100% in-RAM**, triggers **silently even when the screen is locked**, dispatches alerts **from the server** with zero device-side trace, and continues escalating even if the phone is smashed or switched off.
+ResQnet is a zero-trace, covert personal safety system built for threats where the attacker is physically next to the victim or has access to their phone. Unlike traditional SOS apps (obvious fake calculators, loud alarms, or SMS alerts that leave forensic traces in the Sent folder), ResQnet listens **100% in-RAM**, triggers **silently even when the screen is locked**, dispatches alerts **from the server** with zero device-side trace, and continues escalating even if the phone is smashed or switched off.
 
 ---
 
@@ -18,16 +18,16 @@ Chaitanya is a zero-trace, covert personal safety system built for threats where
    - Guardians can send a **Disguised Check-In** (e.g., `"Calendar: Team sync moved to 5 PM"`) so they never blow the victim's cover.
 4. **Dead-Man Heartbeat & Blind BLE Witness Relay**
    - Missing 2 consecutive heartbeats (e.g., phone smashed/powered off) auto-escalates from `TIER_1_SILENT_WATCH` to `TIER_2_ACTIVE_ESCALATION`.
-   - Nearby Chaitanya devices can relay an encrypted 24-byte **Blind BLE Witness** packet (`POST /api/ble-witness`) with witness GPS to trigger Tier 2 even when the victim's phone has no connectivity.
+   - Nearby ResQnet devices can relay an encrypted 24-byte **Blind BLE Witness** packet (`POST /api/ble-witness`) with witness GPS to trigger Tier 2 even when the victim's phone has no connectivity.
 5. **Android Locked-Screen Background Service (`android-service/`)**
-   - Production Kotlin `ForegroundService` (`ChaitanyaWakeService.kt`) using offline **Vosk** keyword spotting in RAM + `PARTIAL_WAKE_LOCK` + `FusedLocationProviderClient` + `BootReceiver.kt` for reboot persistence.
+   - Production Kotlin `ForegroundService` (`ResQnetWakeService.kt`) using offline **Vosk** keyword spotting in RAM + `PARTIAL_WAKE_LOCK` + `FusedLocationProviderClient` + `BootReceiver.kt` for reboot persistence.
 
 ---
 
 ## Project Structure
 
 ```text
-chaitanya/
+resqnet/
 ├── package.json
 ├── README.md
 ├── server/
@@ -39,7 +39,7 @@ chaitanya/
 ├── tests/
 │   └── api.test.js            # Node built-in test suite covering full lifecycle
 └── android-service/           # Locked-screen Android ForegroundService module
-    ├── ChaitanyaWakeService.kt
+    ├── ResQnetWakeService.kt
     ├── BootReceiver.kt
     ├── AndroidManifest.xml
     └── build.gradle.kts
@@ -52,7 +52,7 @@ chaitanya/
 **Prerequisites:** Node.js 18+ (for built-in `node:test`, `fetch`, and WebCrypto).
 
 ```bash
-cd chaitanya
+cd resqnet
 npm install
 npm start
 ```
@@ -68,7 +68,7 @@ npm start
 ## Run Tests
 
 ```bash
-cd chaitanya
+cd resqnet
 npm test
 ```
 
@@ -79,11 +79,11 @@ npm test
 ## Android Locked-Screen Service (`android-service/`)
 
 To integrate the native Android background listener into an Android Studio project:
-1. Copy `android-service/ChaitanyaWakeService.kt` and `android-service/BootReceiver.kt` into `app/src/main/java/com/chaitanya/guardian/`.
+1. Copy `android-service/ResQnetWakeService.kt` and `android-service/BootReceiver.kt` into `app/src/main/java/com/resqnet/guardian/`.
 2. Merge permissions and `<service>` / `<receiver>` declarations from `android-service/AndroidManifest.xml` into your app manifest.
 3. Add the Vosk, Play Services Location, and OkHttp dependencies from `android-service/build.gradle.kts`.
 4. Place a Vosk offline model (e.g., `model-en-in`) in `app/src/main/assets/model-en-in`.
-5. Configure `chaitanya_prefs` (`wake_phrase`, `server_url`) and start `ChaitanyaWakeService` via `ContextCompat.startForegroundService(...)`.
+5. Configure `resqnet_prefs` (`wake_phrase`, `server_url`) and start `ResQnetWakeService` via `ContextCompat.startForegroundService(...)`.
 
 ---
 

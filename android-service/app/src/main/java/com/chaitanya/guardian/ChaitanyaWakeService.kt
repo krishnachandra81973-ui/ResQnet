@@ -46,7 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * ChaitanyaWakeService
+ * ResQnetWakeService
  *
  * Locked-screen Android ForegroundService for covert SOS activation.
  * - Uses silent offline Vosk (AudioRecord in RAM) — zero mic start/stop beeps, zero audio saved/uploaded.
@@ -55,23 +55,23 @@ import java.util.concurrent.atomic.AtomicLong
  *   via FusedLocationProviderClient, sends direct SIM SMS via SmsManager, fires HTTPS POST /api/arm,
  *   and calls stopSelf() so the microphone does not stay active after triggering.
  */
-class ChaitanyaWakeService : Service(), RecognitionListener {
+class ResQnetWakeService : Service(), RecognitionListener {
 
     companion object {
-        const val PREFS_NAME = "chaitanya_prefs"
+        const val PREFS_NAME = "resqnet_prefs"
         const val KEY_WAKE_PHRASE = "wake_phrase"
         const val KEY_SERVER_URL = "server_url"
         const val KEY_SERVICE_ENABLED = "service_enabled"
         const val KEY_CIRCLE1_PHONE = "circle1_phone"
         const val KEY_CIRCLE2_PHONE = "circle2_phone"
         const val DEFAULT_WAKE_PHRASE = "check the blue notebook"
-        const val DEFAULT_SERVER_URL = "https://chaitanya-beta-ivory.vercel.app"
+        const val DEFAULT_SERVER_URL = "https://resqnet-beta-ivory.vercel.app"
 
-        private const val CHANNEL_ID = "chaitanya_system_health"
+        private const val CHANNEL_ID = "resqnet_system_health"
         private const val NOTIFICATION_ID = 1042
         private const val SAMPLE_RATE = 16000.0f
         private const val ARM_COOLDOWN_MS = 15_000L
-        private const val WAKE_LOCK_TAG = "Chaitanya::LockedScreenAudioLock"
+        private const val WAKE_LOCK_TAG = "ResQnet::LockedScreenAudioLock"
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -125,7 +125,7 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
         super.onTaskRemoved(rootIntent)
         // Restart service if user swipes app out of Recents (unless already triggered)
         if (isListening.get()) {
-            val restartIntent = Intent(applicationContext, ChaitanyaWakeService::class.java)
+            val restartIntent = Intent(applicationContext, ResQnetWakeService::class.java)
             val pendingIntent = PendingIntent.getForegroundService(
                 applicationContext,
                 1043,
@@ -254,7 +254,7 @@ class ChaitanyaWakeService : Service(), RecognitionListener {
             speechService?.shutdown()
             val recognizer = Recognizer(model, SAMPLE_RATE)
             speechService = SpeechService(recognizer, SAMPLE_RATE).apply {
-                startListening(this@ChaitanyaWakeService)
+                startListening(this@ResQnetWakeService)
             }
             isListening.set(true)
         } catch (_: IOException) {
