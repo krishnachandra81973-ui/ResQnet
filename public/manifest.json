@@ -1,5 +1,5 @@
 {
-  "name": "ResQnet — Zero-Trace Digital Guardian",
+  "name": "ResQnet",
   "short_name": "ResQnet",
   "description": "Covert on-device wake-phrase & E2EE digital guardian",
   "start_url": "/",
