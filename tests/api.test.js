@@ -249,19 +249,19 @@ describe('ResQnet Backend API Lifecycle', () => {
     }
   });
 
-  it('persists config/sessions across serverless instances and dispatches "help me now" + Google Maps URL to 8218163693', async () => {
+  it('persists config/sessions across serverless instances and dispatches "help me now" + Google Maps URL to 9999900001', async () => {
     const tmpStore = path.join(os.tmpdir(), `resqnet-test-${Date.now()}.json`);
     const instA = await startTestServer({ storePath: tmpStore });
     const instB = await startTestServer({ storePath: tmpStore });
 
     try {
-      // Save 8218163693 on instance A
+      // Save 9999900001 on instance A
       const cfgRes = await api(instA.baseUrl, '/api/config', {
         method: 'POST',
         body: {
           wakePhrase: 'Check the blue notebook',
           contacts: {
-            circle1: [{ name: 'Primary', phone: '8218163693', whatsapp: '8218163693' }],
+            circle1: [{ name: 'Primary', phone: '9999900001', whatsapp: '9999900001' }],
             circle2: []
           }
         }
@@ -275,7 +275,7 @@ describe('ResQnet Backend API Lifecycle', () => {
           source: 'wake_phrase',
           location: { lat: 26.8467, lng: 80.9462, accuracy: 8 },
           contacts: {
-            circle1: [{ name: 'Primary', phone: '8218163693', whatsapp: '8218163693' }],
+            circle1: [{ name: 'Primary', phone: '9999900001', whatsapp: '9999900001' }],
             circle2: []
           }
         }
@@ -288,12 +288,12 @@ describe('ResQnet Backend API Lifecycle', () => {
       assert.equal(logsRes.status, 200);
       const targetDispatch = logsRes.data.dispatches.find(
         (d) =>
-          d.recipient === '8218163693' &&
+          d.recipient === '9999900001' &&
           typeof d.payload?.message === 'string' &&
           d.payload.message.includes('help me now') &&
           d.payload.message.includes('https://www.google.com/maps?q=26.8467,80.9462')
       );
-      assert.ok(targetDispatch, 'Expected dispatch to 8218163693 with "help me now" + Google Maps URL');
+      assert.ok(targetDispatch, 'Expected dispatch to 9999900001 with "help me now" + Google Maps URL');
       assert.equal(targetDispatch.deliveryMode, 'simulated_dispatch');
     } finally {
       instA.engine.shutdown();

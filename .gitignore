@@ -1,4 +1,10 @@
 node_modules/
 .env
+.env.*
 *.log
 .DS_Store
+promo_video/work/
+chaitanya-all-code.zip
+chaitanya-source.zip
+android-service/app/build/
+android-service/.gradle/
