@@ -56,7 +56,12 @@
     }
     .preserve-3d {
       transform-style: preserve-3d;
-      transition: transform 0.18s ease-out;
+      animation: floatLevitate 4.5s ease-in-out infinite;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes floatLevitate {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-10px) scale(1.015); }
     }
     .scroll-3d-card {
       transform: perspective(1000px) rotateX(6deg) translateY(16px) scale(0.97);
@@ -83,16 +88,19 @@
 <body class="min-h-screen flex flex-col text-[#1e1020] antialiased selection:bg-pink-300/40 selection:text-[#1e1020]">
 
   <!-- Top Navigation -->
-  <header class="border-b border-pink-200/80 bg-white/80 backdrop-blur-xl sticky top-0 z-40">
-    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[68px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
-      <div class="flex items-center gap-2.5 sm:gap-3">
-        <img src="/icons/logo.png" alt="ResQnet Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl object-cover shadow-lg shadow-pink-500/25 ring-1 ring-pink-200 shrink-0" />
+  <header class="border-b border-pink-400/25 bg-[#3b0d22]/85 backdrop-blur-xl sticky top-0 z-40 shadow-lg shadow-black/20">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[70px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+      <div class="flex items-center gap-3">
+        <img src="/icons/logo.png" alt="ResQnet Logo" class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl object-cover shadow-lg shadow-pink-500/30 ring-2 ring-pink-300/40 shrink-0" />
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-[#1e1020] leading-none">ResQnet</h1>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">E2EE</span>
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white leading-none">ResQnet</h1>
+            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-gradient-to-r from-pink-500/25 to-rose-500/25 text-pink-200 border border-pink-400/35">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              E2EE · LIVE SHIELD
+            </span>
           </div>
-          <p class="text-[10px] sm:text-[11px] text-[#5c3556] mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
+          <p class="text-[11px] text-pink-200/85 mt-0.5 sm:mt-1 font-medium">Silent Voice Protection · Instant GPS</p>
         </div>
       </div>
 
@@ -137,11 +145,11 @@
           </div>
 
           <div class="space-y-3">
-            <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#1e1020] leading-[1.12]">
-              Speak Your Secret Phrase. <span class="bg-gradient-to-r from-pink-500 to-rose-600 bg-clip-text text-transparent">Zero Screen Trace.</span>
+            <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
+              Speak Your Secret Phrase. <span class="bg-gradient-to-r from-pink-300 via-rose-300 to-pink-200 bg-clip-text text-transparent">Zero Screen Trace.</span>
             </h2>
-            <p class="text-sm sm:text-base text-[#5c3556] leading-relaxed">
-              Even when your phone is locked in your pocket, ResQnet listens on-device in RAM, grabs your exact GPS, and dispatches <strong class="text-[#1e1020]">"help me now"</strong> + a live Google Maps link to your trusted circle.
+            <p class="text-sm sm:text-base text-pink-100/90 leading-relaxed">
+              Even when your phone is locked in your pocket, ResQnet listens on-device in RAM, grabs your exact GPS, and dispatches <strong class="text-white">"help me now"</strong> + a live Google Maps link to your trusted circle.
             </p>
           </div>
 

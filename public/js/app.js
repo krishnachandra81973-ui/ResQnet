@@ -963,10 +963,9 @@ function init3DScrollAndAccount() {
   const updateHero3D = () => {
     if (!heroCard || state.activeTab !== 'welcome') return;
     const scrollY = window.scrollY || 0;
-    const rotX = Math.max(-10, Math.min(10, 4 - scrollY * 0.025));
-    const rotY = Math.max(-12, Math.min(12, -6 + scrollY * 0.03));
-    const transZ = Math.min(24, scrollY * 0.06);
-    heroCard.style.transform = `perspective(1200px) rotateX(${rotX}deg) rotateY(${rotY}deg) translateZ(${transZ}px)`;
+    const shiftY = Math.min(28, scrollY * 0.08);
+    const scaleVal = Math.max(0.95, 1 - scrollY * 0.00018);
+    heroCard.style.transform = `translateY(${shiftY}px) scale(${scaleVal})`;
     revealVisible3DCards();
   };
 
