@@ -127,62 +127,78 @@ function startRealGpsWatcher() {
   } catch {}
 }
 
-function getCurrentPositionOrFallback() {
-  return new Promise((resolve) => {
-    // Never add random jitter when real GPS is already known
-    if (state.lastRealGps) {
-      resolve({
-        lat: state.lastRealGps.lat,
-        lng: state.lastRealGps.lng,
-        accuracy: state.lastRealGps.accuracy || 10,
-        timestamp: new Date().toISOString(),
-      });
-      return;
+async function seedIpLocationIfNeeded() {
+  if (state.lastRealGps || state.ipSeeded) return null;
+  state.ipSeeded = true;
+  try {
+    const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(3000) });
+    const data = await res.json();
+    if (data && data.success && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
+      state.demoLat = data.latitude;
+      state.demoLng = data.longitude;
+      return { lat: data.latitude, lng: data.longitude, accuracy: 2500, timestamp: new Date().toISOString() };
     }
+  } catch {}
+  return null;
+}
 
-    const fallback = () => ({
-      lat: state.demoLat,
-      lng: state.demoLng,
-      accuracy: 14,
-      timestamp: new Date().toISOString(),
-    });
-
+function requestBrowserPosition(highAccuracy, timeoutMs) {
+  return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
-      resolve(fallback());
+      reject(new Error('UNSUPPORTED'));
       return;
     }
-
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        resolve(fallback());
-      }
-    }, 2000);
-
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        const gps = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: Math.round(pos.coords.accuracy || 10),
-          timestamp: new Date().toISOString(),
-        };
-        saveRealGps(gps);
-        resolve(gps);
-      },
-      () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(fallback());
-      },
-      { enableHighAccuracy: true, timeout: 1800, maximumAge: 5000 }
+      (pos) => resolve({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: Math.round(pos.coords.accuracy || 15),
+        timestamp: new Date().toISOString(),
+      }),
+      (err) => reject(err),
+      { enableHighAccuracy: highAccuracy, timeout: timeoutMs, maximumAge: 15000 }
     );
   });
+}
+
+async function getCurrentPositionOrFallback() {
+  if (state.lastRealGps) {
+    return {
+      lat: state.lastRealGps.lat,
+      lng: state.lastRealGps.lng,
+      accuracy: state.lastRealGps.accuracy || 10,
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  try {
+    const gps = await requestBrowserPosition(true, 6500);
+    saveRealGps(gps);
+    startRealGpsWatcher();
+    return gps;
+  } catch (err) {
+    if (err?.code !== 1) {
+      try {
+        const gpsLow = await requestBrowserPosition(false, 6500);
+        saveRealGps(gpsLow);
+        startRealGpsWatcher();
+        return gpsLow;
+      } catch {}
+    }
+  }
+
+  const ipLoc = await seedIpLocationIfNeeded();
+  if (ipLoc) {
+    updateGpsReadouts(ipLoc);
+    return ipLoc;
+  }
+
+  return {
+    lat: state.demoLat,
+    lng: state.demoLng,
+    accuracy: 14,
+    timestamp: new Date().toISOString(),
+  };
 }
 
 // ==================== PERMISSIONS (LOCALSTORAGE PERSISTENCE) ====================
@@ -724,53 +740,27 @@ function bindEvents() {
     }
   });
 
-  $('btn-perm-loc')?.addEventListener('click', () => {
+  $('btn-perm-loc')?.addEventListener('click', async () => {
     const badge = $('perm-loc-status');
-    if (!navigator.geolocation) {
-      setPermStatus(badge, 'Simulated (Saved)');
-      savePermission('loc', 'Simulated (Saved)');
-      return;
-    }
-    let settled = false;
-    const timer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        setPermStatus(badge, 'Simulated (Saved)');
-        savePermission('loc', 'Simulated (Saved)');
-      }
-    }, 2500);
+    setPermStatus(badge, 'Checking GPS...');
     try {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            setPermStatus(badge, 'Granted (Saved)');
-            savePermission('loc', 'Granted (Saved)');
-            saveRealGps({
-              lat: pos.coords.latitude,
-              lng: pos.coords.longitude,
-              accuracy: Math.round(pos.coords.accuracy || 10),
-              timestamp: new Date().toISOString(),
-            });
-            startRealGpsWatcher();
-          }
-        },
-        (err) => {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timer);
-            const label = err?.code === 1 ? 'Denied' : 'Simulated (Saved)';
-            setPermStatus(badge, label);
-            if (err?.code !== 1) savePermission('loc', label);
-          }
-        },
-        { enableHighAccuracy: true, timeout: 2200, maximumAge: 5000 }
-      );
-    } catch (_) {
-      if (!settled) {
-        settled = true;
-        clearTimeout(timer);
+      let gps;
+      try {
+        gps = await requestBrowserPosition(true, 6500);
+      } catch (err) {
+        if (err?.code === 1) throw err;
+        gps = await requestBrowserPosition(false, 6500);
+      }
+      setPermStatus(badge, 'Granted (Saved)');
+      savePermission('loc', 'Granted (Saved)');
+      saveRealGps(gps);
+      startRealGpsWatcher();
+    } catch (err) {
+      if (err?.code === 1) {
+        setPermStatus(badge, 'Denied');
+      } else {
+        const ipLoc = await seedIpLocationIfNeeded();
+        if (ipLoc) updateGpsReadouts(ipLoc);
         setPermStatus(badge, 'Simulated (Saved)');
         savePermission('loc', 'Simulated (Saved)');
       }
