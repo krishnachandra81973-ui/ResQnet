@@ -1,4 +1,4 @@
-const CACHE_NAME = 'resqnet-v15';
+const CACHE_NAME = 'resqnet-v16';
 const CORE_ASSETS = [
   '/',
   '/index.html',
