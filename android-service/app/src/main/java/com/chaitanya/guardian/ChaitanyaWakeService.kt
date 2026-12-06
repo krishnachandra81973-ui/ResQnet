@@ -65,7 +65,7 @@ class ResQnetWakeService : Service(), RecognitionListener {
         const val KEY_CIRCLE1_PHONE = "circle1_phone"
         const val KEY_CIRCLE2_PHONE = "circle2_phone"
         const val DEFAULT_WAKE_PHRASE = "check the blue notebook"
-        const val DEFAULT_SERVER_URL = "https://resqnet-beta-ivory.vercel.app"
+        const val DEFAULT_SERVER_URL = "https://resqnet-safety.vercel.app"
 
         private const val CHANNEL_ID = "resqnet_system_health"
         private const val NOTIFICATION_ID = 1042

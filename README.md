@@ -2,6 +2,7 @@
   <img src="public/icons/logo.png" alt="ResQnet Logo" width="110" />
   <h1>ResQnet</h1>
   <p><strong>Zero-Trace Covert Digital Guardian — PS 02: The Threat Within</strong></p>
+  <p><strong>Live Website:</strong> <a href="https://resqnet-safety.vercel.app/">https://resqnet-safety.vercel.app/</a></p>
   <p>
     <img src="https://img.shields.io/badge/Node.js-22+-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js" />
     <img src="https://img.shields.io/badge/PWA-Installable-ec4899?style=flat-square" alt="PWA" />

@@ -33,7 +33,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_PERMISSIONS_CODE = 2001
-        private const val DEFAULT_WEB_URL = "https://resqnet-beta-ivory.vercel.app"
+        private const val DEFAULT_WEB_URL = "https://resqnet-safety.vercel.app"
     }
 
     private lateinit var webView: WebView
