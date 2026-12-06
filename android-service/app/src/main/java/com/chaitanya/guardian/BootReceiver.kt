@@ -8,7 +8,7 @@ import androidx.core.content.ContextCompat
 /**
  * BootReceiver
  *
- * Automatically restarts ChaitanyaWakeService after device reboot or quick-boot
+ * Automatically restarts ResQnetWakeService after device reboot or quick-boot
  * so locked-screen wake-phrase protection resumes without user interaction.
  */
 class BootReceiver : BroadcastReceiver() {
@@ -20,12 +20,12 @@ class BootReceiver : BroadcastReceiver() {
             action == "android.intent.action.QUICKBOOT_POWERON"
         ) {
             val prefs = context.getSharedPreferences(
-                ChaitanyaWakeService.PREFS_NAME,
+                ResQnetWakeService.PREFS_NAME,
                 Context.MODE_PRIVATE
             )
-            val enabled = prefs.getBoolean(ChaitanyaWakeService.KEY_SERVICE_ENABLED, true)
+            val enabled = prefs.getBoolean(ResQnetWakeService.KEY_SERVICE_ENABLED, true)
             if (enabled) {
-                val serviceIntent = Intent(context, ChaitanyaWakeService::class.java)
+                val serviceIntent = Intent(context, ResQnetWakeService::class.java)
                 ContextCompat.startForegroundService(context, serviceIntent)
             }
         }
