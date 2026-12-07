@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#7a284c" />
+  <meta name="theme-color" content="#070B14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
@@ -13,106 +13,241 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     tailwind.config = {
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['"Plus Jakarta Sans"', 'Inter', 'system-ui', 'sans-serif'],
             mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            stealth: {
+              bg: '#070B14',
+              surface: '#0F172A',
+              elevated: '#151F32',
+              teal: '#2DD4BF',
+              indigo: '#6366F1',
+              coral: '#FB7185',
+            },
           },
         },
       },
     };
   </script>
   <style>
+    :root {
+      --bg-base: #070B14;
+      --surface-glass: rgba(15, 23, 42, 0.72);
+      --surface-elevated: #151F32;
+      --accent-teal: #2DD4BF;
+      --accent-indigo: #6366F1;
+      --accent-coral: #FB7185;
+      --text-primary: #F8FAFC;
+      --text-muted: #94A3B8;
+    }
+
     body {
-      background: radial-gradient(circle at 12% 10%, rgba(244, 114, 182, 0.25), transparent 40%),
-                  radial-gradient(circle at 88% 18%, rgba(251, 113, 133, 0.22), transparent 42%),
-                  radial-gradient(circle at 50% 90%, rgba(219, 39, 119, 0.20), transparent 48%),
-                  linear-gradient(160deg, #7a284c 0%, #9e3b66 50%, #68203f 100%);
+      background:
+        radial-gradient(circle at 14% 8%, rgba(45, 212, 191, 0.12), transparent 42%),
+        radial-gradient(circle at 86% 14%, rgba(99, 102, 241, 0.14), transparent 44%),
+        radial-gradient(circle at 50% 92%, rgba(45, 212, 191, 0.08), transparent 48%),
+        #070B14;
       background-attachment: fixed;
-      color: #fdf2f8;
+      color: var(--text-primary);
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    h1, h2, h3, h4, .font-heading {
       font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
     }
+
     .glass-card {
-      background: rgba(42, 12, 28, 0.72);
+      background: rgba(15, 23, 42, 0.72);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(244, 114, 182, 0.28);
-      box-shadow: 0 18px 42px -12px rgba(10, 2, 8, 0.55), 0 4px 12px rgba(244, 114, 182, 0.10);
+      border: 1px solid rgba(45, 212, 191, 0.18);
+      box-shadow: 0 20px 48px -14px rgba(2, 6, 23, 0.8), 0 0 0 1px rgba(148, 163, 184, 0.06);
     }
+
     .glass-sub {
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(244, 114, 182, 0.24);
+      background: rgba(21, 31, 50, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.16);
     }
+
     .phone-bezel {
-      background: linear-gradient(145deg, #2d1426 0%, #10040d 50%, #2d1426 100%);
-      box-shadow: 0 30px 70px -15px rgba(131, 24, 67, 0.35), 0 0 0 1px rgba(244, 114, 182, 0.35), inset 0 0 2px rgba(255, 255, 255, 0.2);
+      background: linear-gradient(145deg, #1E293B 0%, #070B14 55%, #1E293B 100%);
+      box-shadow:
+        0 32px 72px -16px rgba(2, 6, 23, 0.9),
+        0 0 0 1px rgba(45, 212, 191, 0.28),
+        0 0 36px rgba(45, 212, 191, 0.12),
+        inset 0 0 2px rgba(248, 250, 252, 0.18);
     }
+
     .perspective-stage {
       perspective: 1200px;
     }
+
     .preserve-3d {
       transform-style: preserve-3d;
-      transition: transform 0.18s ease-out;
     }
+
+    #hero-3d-card {
+      transform: none !important;
+    }
+
     .scroll-3d-card {
-      transform: perspective(1000px) rotateX(6deg) translateY(16px) scale(0.97);
-      opacity: 0.78;
+      transform: perspective(1000px) rotateX(4deg) translateY(14px) scale(0.98);
+      opacity: 0.82;
       transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease;
     }
+
     .scroll-3d-card.in-view {
       transform: perspective(1000px) rotateX(0deg) translateY(0px) scale(1);
       opacity: 1;
     }
+
+    .cta-teal-glow {
+      box-shadow: 0 0 28px rgba(45, 212, 191, 0.32), 0 12px 24px -8px rgba(45, 212, 191, 0.25);
+    }
+
+    .cta-teal-glow:hover {
+      box-shadow: 0 0 38px rgba(45, 212, 191, 0.5), 0 14px 28px -8px rgba(45, 212, 191, 0.35);
+    }
+
+    /* FAQ smooth teal glow */
+    details.faq-item[open] {
+      border-color: rgba(45, 212, 191, 0.45);
+      box-shadow: 0 0 26px rgba(45, 212, 191, 0.12);
+    }
+
+    /* Overrides for dynamic classes applied by app.js so Midnight Stealth stays crisp */
+    .tab-btn {
+      color: #94A3B8 !important;
+      background: transparent !important;
+    }
+    .tab-btn:hover {
+      color: #F8FAFC !important;
+      background: rgba(255, 255, 255, 0.06) !important;
+    }
+    .tab-btn[class*="from-pink-500"] {
+      background: linear-gradient(135deg, #2DD4BF, #0D9488) !important;
+      color: #070B14 !important;
+      font-weight: 700 !important;
+      box-shadow: 0 6px 20px rgba(45, 212, 191, 0.28) !important;
+    }
+
+    #perm-mic-status,
+    #perm-loc-status {
+      background: #151F32 !important;
+      color: #94A3B8 !important;
+      border-color: rgba(148, 163, 184, 0.25) !important;
+    }
+    #perm-mic-status[class*="emerald"],
+    #perm-loc-status[class*="emerald"] {
+      background: rgba(45, 212, 191, 0.14) !important;
+      color: #2DD4BF !important;
+      border-color: rgba(45, 212, 191, 0.35) !important;
+    }
+    #perm-mic-status[class*="amber"],
+    #perm-loc-status[class*="amber"] {
+      background: rgba(251, 191, 36, 0.14) !important;
+      color: #FCD34D !important;
+      border-color: rgba(251, 191, 36, 0.35) !important;
+    }
+    #perm-mic-status[class*="rose"],
+    #perm-loc-status[class*="rose"] {
+      background: rgba(251, 113, 133, 0.14) !important;
+      color: #FB7185 !important;
+      border-color: rgba(251, 113, 133, 0.35) !important;
+    }
+
+    #voice-shield-status[class*="emerald"] {
+      color: #2DD4BF !important;
+    }
+    #voice-shield-status[class*="rose"] {
+      color: #FB7185 !important;
+    }
+
+    #guardian-tier-badge {
+      background: #151F32 !important;
+      color: #94A3B8 !important;
+      border-color: rgba(148, 163, 184, 0.25) !important;
+    }
+    #guardian-tier-badge[class*="bg-rose-600"] {
+      background: rgba(251, 113, 133, 0.22) !important;
+      color: #FB7185 !important;
+      border-color: rgba(251, 113, 133, 0.5) !important;
+    }
+    #guardian-tier-badge[class*="emerald"] {
+      background: rgba(45, 212, 191, 0.16) !important;
+      color: #2DD4BF !important;
+      border-color: rgba(45, 212, 191, 0.4) !important;
+    }
+
+    #guardian-sse-status[class*="emerald"] {
+      color: #2DD4BF !important;
+    }
+    #guardian-sse-status[class*="pink"] {
+      color: #94A3B8 !important;
+    }
+
     .scrollbar-thin::-webkit-scrollbar {
       width: 5px;
       height: 5px;
     }
     .scrollbar-thin::-webkit-scrollbar-track {
-      background: rgba(252, 231, 243, 0.7);
+      background: rgba(15, 23, 42, 0.6);
     }
     .scrollbar-thin::-webkit-scrollbar-thumb {
-      background: rgba(236, 72, 153, 0.4);
+      background: rgba(45, 212, 191, 0.35);
       border-radius: 9999px;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col text-[#fdf2f8] antialiased selection:bg-pink-500/40 selection:text-white">
+<body class="min-h-screen flex flex-col text-[#F8FAFC] antialiased selection:bg-[#2DD4BF]/30 selection:text-[#F8FAFC]">
 
-  <!-- Top Navigation -->
-  <header class="border-b border-pink-400/20 bg-[#2a0c1c]/80 backdrop-blur-xl sticky top-0 z-40">
+  <!-- Top Scroll Progress Bar -->
+  <div class="fixed top-0 left-0 right-0 h-[3px] z-50 bg-transparent pointer-events-none">
+    <div id="scroll-progress" class="h-full w-full origin-left scale-x-0 bg-gradient-to-r from-[#2DD4BF] via-[#6366F1] to-[#2DD4BF] transition-transform duration-75"></div>
+  </div>
+
+  <!-- Sticky Glassmorphism Navbar -->
+  <header class="border-b border-slate-800/80 bg-[#070B14]/80 backdrop-blur-xl sticky top-0 z-40">
     <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[68px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
       <div class="flex items-center gap-2.5 sm:gap-3">
-        <img src="/icons/logo.png" alt="ResQnet Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl object-cover shadow-lg shadow-pink-500/25 ring-1 ring-pink-300/30 shrink-0" />
+        <img src="/icons/logo.png" alt="ResQnet Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl object-cover shadow-lg shadow-[#2DD4BF]/15 ring-1 ring-[#2DD4BF]/30 shrink-0" />
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-none">ResQnet</h1>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-pink-500/20 text-pink-200 border border-pink-400/30">E2EE</span>
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-[#F8FAFC] leading-none">ResQnet</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30">E2EE</span>
           </div>
-          <p class="text-[10px] sm:text-[11px] text-pink-200/80 mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
+          <p class="text-[10px] sm:text-[11px] text-[#94A3B8] mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
         </div>
       </div>
 
       <!-- 2 Clean Tabs (visible only after login) -->
-      <nav id="main-nav" class="hidden order-3 sm:order-2 w-full sm:w-auto flex items-center bg-white/10 p-1 rounded-2xl border border-pink-400/25" aria-label="Views">
-        <button data-tab="setup" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-pink-100">
+      <nav id="main-nav" class="hidden order-3 sm:order-2 w-full sm:w-auto flex items-center bg-[#0F172A] p-1 rounded-2xl border border-slate-800" aria-label="Views">
+        <button data-tab="setup" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-[#94A3B8]">
           1. Guardian Setup
         </button>
-        <button data-tab="live" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-pink-100">
+        <button data-tab="live" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-[#94A3B8]">
           2. Live Alert &amp; Google Map
         </button>
       </nav>
 
-      <!-- User Pill + Logout + Install / Download -->
+      <!-- Login Link + User Pill + Logout + Install -->
       <div class="order-2 sm:order-3 flex items-center gap-2">
-        <span id="header-user-pill" class="hidden px-2.5 py-1 rounded-full text-xs font-semibold bg-pink-500/20 text-pink-100 border border-pink-400/30 whitespace-nowrap"></span>
-        <button id="btn-logout" type="button" class="hidden min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-pink-400/30 text-pink-100 text-xs font-semibold transition-all whitespace-nowrap">
+        <a href="#account-form" class="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-[#151F32] hover:bg-slate-800 border border-slate-700/80 text-[#F8FAFC] text-xs font-semibold transition-all flex items-center whitespace-nowrap">
+          Login
+        </a>
+        <span id="header-user-pill" class="hidden px-2.5 py-1 rounded-full text-xs font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30 whitespace-nowrap"></span>
+        <button id="btn-logout" type="button" class="hidden min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-[#151F32] hover:bg-slate-800 border border-slate-700 text-[#F8FAFC] text-xs font-semibold transition-all whitespace-nowrap">
           Logout
         </button>
-        <button id="btn-install-app" type="button" class="min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20 flex items-center gap-1.5 whitespace-nowrap">
+        <button id="btn-install-app" type="button" class="min-h-[44px] sm:min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#2DD4BF] to-[#0D9488] hover:brightness-110 text-[#070B14] text-xs font-bold transition-all shadow-md shadow-[#2DD4BF]/20 flex items-center gap-1.5 whitespace-nowrap">
           <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
           </svg>
@@ -123,239 +258,326 @@
   </header>
 
   <!-- Main Content -->
-  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-8">
+  <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-10">
 
-    <!-- ==================== WELCOME: FULL-DETAIL WEBSITE LANDING PAGE + CREATE ACCOUNT ==================== -->
-    <section id="view-welcome" class="tab-view space-y-14 pb-12">
-      <!-- Hero Section: Headline + Trust Badges + Create Account + Hero Guardian Image -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        <!-- Left: Headline + Trust Badges + Create Account Form -->
-        <div class="lg:col-span-6 space-y-6">
-          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pink-500/20 border border-pink-400/30 text-pink-200 text-xs font-semibold">
-            <span class="w-2 h-2 rounded-full bg-pink-400 animate-pulse"></span>
-            Silent Voice-Activated Safety Shield
-          </div>
+    <!-- ==================== WELCOME: 3D LANDING PAGE + CREATE ACCOUNT ==================== -->
+    <section id="view-welcome" class="tab-view space-y-20 pb-14">
 
-          <div class="space-y-3">
-            <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
-              Speak Your Secret Phrase. <span class="bg-gradient-to-r from-pink-300 via-rose-300 to-fuchsia-300 bg-clip-text text-transparent">Zero Screen Trace.</span>
-            </h2>
-            <p class="text-sm sm:text-base text-pink-100/85 leading-relaxed">
-              Even when your phone is locked in your pocket, ResQnet listens on-device in RAM, grabs your exact GPS, and dispatches <strong class="text-white">"help me now"</strong> + a live Google Maps link to your trusted circle.
-            </p>
-          </div>
+      <!-- 1. Hero: 3D Shield Canvas + Headline + 3D Phone Mockup -->
+      <div id="section-hero" class="relative rounded-[32px] overflow-hidden border border-slate-800/80 bg-[#0F172A]/45 p-5 sm:p-10">
+        <!-- Three.js Background Canvas -->
+        <canvas id="hero-3d-canvas" class="absolute inset-0 w-full h-full pointer-events-none opacity-85" aria-hidden="true"></canvas>
 
-          <!-- Trust Badges -->
-          <div class="flex flex-wrap items-center gap-2.5">
-            <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-200 border border-emerald-400/30">0 Bytes Uploaded</span>
-            <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-pink-500/15 text-pink-200 border border-pink-400/30">AES-256 GPS</span>
-            <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-fuchsia-500/15 text-fuchsia-200 border border-fuchsia-400/30">Screen-Off Wake</span>
-          </div>
-
-          <!-- Create Account Card -->
-          <div class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
-            <div>
-              <h3 class="text-base font-bold text-white">Create Your ResQnet Account</h3>
-              <p class="text-xs text-pink-200/80 mt-0.5">Register with a verified mobile number and password, or switch to sign in.</p>
+        <div class="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          <!-- Left: Headline + Badges + Primary CTA -->
+          <div class="lg:col-span-6 space-y-6">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#2DD4BF]/10 border border-[#2DD4BF]/30 text-[#2DD4BF] text-xs font-semibold">
+              <span class="w-2 h-2 rounded-full bg-[#2DD4BF] animate-pulse"></span>
+              Silent Voice-Activated Safety Shield
             </div>
 
-            <form id="account-form" class="space-y-3.5">
-              <div id="account-name-wrap">
-                <label class="block text-xs font-semibold text-pink-100/90 mb-1">Full Name</label>
-                <input id="account-name" type="text" required placeholder="keshav narayan"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/10 border border-pink-400/30 text-sm text-white placeholder-pink-200/50 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/30 transition" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-pink-100/90 mb-1">Mobile Number (include +91)</label>
-                <input id="account-phone" type="tel" required placeholder="+919876543210" autocomplete="tel"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/10 border border-pink-400/30 text-sm text-white placeholder-pink-200/50 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/30 transition" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-pink-100/90 mb-1">Password (minimum 10 characters)</label>
-                <input id="account-password" type="password" required minlength="10" autocomplete="new-password" placeholder="Create a strong password"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/10 border border-pink-400/30 text-sm text-white placeholder-pink-200/50 focus:outline-none focus:border-pink-400 focus:ring-2 focus:ring-pink-400/30 transition" />
-              </div>
-              <div id="account-otp-wrap" class="hidden">
-                <label class="block text-xs font-semibold text-pink-100/90 mb-1">SMS verification code</label>
-                <input id="account-otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter SMS code"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white/10 border border-pink-400/30 text-sm text-white" />
-              </div>
-              <p id="account-error" class="text-xs font-semibold text-rose-300 hidden"></p>
-              <button id="btn-create-account" type="submit"
-                class="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-600 hover:from-pink-400 hover:to-fuchsia-500 text-white text-sm font-bold transition-all shadow-lg shadow-pink-500/30">
-                Create Account &amp; Continue
-              </button>
-              <div class="flex items-center justify-between text-xs">
-                <button id="account-mode-toggle" type="button" class="font-semibold text-pink-200 hover:text-white underline">Already registered? Sign in</button>
-                <button id="account-verify-btn" type="button" class="hidden font-semibold text-pink-200 hover:text-white underline">Verify phone</button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div class="space-y-3.5">
+              <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#F8FAFC] leading-[1.1]">
+                Speak Your Secret Phrase. <span class="bg-gradient-to-r from-[#2DD4BF] via-[#5EEAD4] to-[#6366F1] bg-clip-text text-transparent">Zero Screen Trace.</span>
+              </h2>
+              <p class="text-sm sm:text-base text-[#94A3B8] leading-relaxed">
+                Even when your phone is locked in your pocket, ResQnet listens on-device in RAM, grabs your exact GPS, and dispatches <strong class="text-[#F8FAFC]">"help me now"</strong> + a live Google Maps link to your trusted circle.
+              </p>
+            </div>
 
-        <!-- Right: Hero Guardian Image + 3D Floating Shield -->
-        <div class="lg:col-span-6 space-y-5">
-          <div class="glass-card rounded-[32px] p-3 sm:p-4 overflow-hidden shadow-2xl">
-            <div class="relative rounded-2xl overflow-hidden">
-              <img src="/images/hero-guardian.jpg" alt="ResQnet Digital Guardian" class="w-full h-64 sm:h-80 object-cover" />
-              <div class="absolute inset-0 bg-gradient-to-t from-[#2a0c1c] via-transparent to-transparent"></div>
-              <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
-                <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#2a0c1c]/85 text-pink-200 border border-pink-400/30">3D LIVE SHIELD</span>
-                <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-emerald-950/85 text-emerald-200 border border-emerald-400/30">0 Bytes Uploaded</span>
-              </div>
+            <!-- Trust Badges (JetBrains Mono) -->
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30">0 Bytes Uploaded</span>
+              <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#6366F1]/15 text-indigo-300 border border-[#6366F1]/35">AES-256 GPS</span>
+              <span class="px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#151F32] text-[#F8FAFC] border border-slate-700">Screen-Off Wake</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <a href="#account-form" class="min-h-[48px] px-6 py-3 rounded-2xl bg-gradient-to-r from-[#2DD4BF] to-[#0D9488] text-[#070B14] text-sm font-bold transition-all cta-teal-glow flex items-center gap-2">
+                Get Started Free
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                </svg>
+              </a>
+              <a href="#section-how-it-works" class="min-h-[48px] px-5 py-3 rounded-2xl bg-[#151F32]/90 hover:bg-slate-800 border border-slate-700 text-[#F8FAFC] text-sm font-semibold transition-all flex items-center">
+                How It Works
+              </a>
             </div>
           </div>
 
-          <div id="hero-3d-card" style="transform: none !important;" class="glass-card rounded-3xl p-5 space-y-4 transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-pink-500/25">
-            <div class="rounded-2xl bg-gradient-to-br from-pink-500 via-rose-500 to-fuchsia-600 p-4 text-white shadow-xl shadow-pink-500/25 space-y-2.5">
-              <div class="flex items-center justify-between">
-                <p class="text-[11px] uppercase tracking-wider text-pink-100 font-semibold">Secret Wake-Phrase</p>
-                <span class="text-[11px] font-mono bg-white/20 px-2 py-0.5 rounded-full">AES-256</span>
+          <!-- Right: 3D Phone Mockup (rotates smoothly on scroll) + Resting Straight Card -->
+          <div class="lg:col-span-6 flex flex-col items-center space-y-5 perspective-stage">
+            <div id="hero-phone-mockup" class="preserve-3d phone-bezel w-full max-w-[300px] rounded-[42px] p-[9px]">
+              <div class="rounded-[34px] bg-[#070B14] p-5 space-y-5 border border-slate-800/80">
+                <div class="flex items-center justify-between text-[11px] font-mono text-[#94A3B8]">
+                  <span>5G</span>
+                  <div class="w-16 h-3.5 bg-[#0F172A] rounded-full border border-slate-800"></div>
+                  <span>92%</span>
+                </div>
+
+                <div class="text-center space-y-1 py-2">
+                  <div class="text-4xl font-extralight tracking-tight text-[#F8FAFC] font-heading">09:42</div>
+                  <div class="text-xs text-[#94A3B8]">Silent Lock Screen Active</div>
+                </div>
+
+                <!-- Silent Dispatch Preview -->
+                <div class="rounded-2xl bg-[#0F172A] border border-[#2DD4BF]/30 p-3.5 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-mono uppercase tracking-wider text-[#2DD4BF]">Wake-Phrase</span>
+                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#6366F1]/20 text-indigo-300 border border-[#6366F1]/30">AES-256</span>
+                  </div>
+                  <p class="text-xs font-bold text-[#F8FAFC]">"Check the blue notebook"</p>
+                  <div class="rounded-xl bg-[#070B14] border border-slate-800 p-2.5 text-[11px] font-mono text-[#2DD4BF] leading-relaxed">
+                    help me now — https://maps.google.com/?q=26.8467,80.9462
+                  </div>
+                </div>
+
+                <div class="flex flex-col items-center gap-2 pt-1">
+                  <span class="text-[11px] text-[#94A3B8]">Swipe to Unlock</span>
+                  <div class="w-24 h-1 rounded-full bg-slate-800"></div>
+                </div>
               </div>
-              <p class="text-base font-extrabold">"Check the blue notebook"</p>
-              <div class="bg-black/25 rounded-xl p-2.5 text-[11px] font-mono leading-relaxed">
-                help me now — Live Location: https://maps.google.com/?q=26.8467,80.9462
+            </div>
+
+            <!-- #hero-3d-card stays straight/clean when at rest -->
+            <div id="hero-3d-card" style="transform: none !important;" class="w-full max-w-[360px] glass-card rounded-2xl p-4 flex items-center justify-between gap-3">
+              <div>
+                <p class="text-[11px] font-mono uppercase tracking-wider text-[#2DD4BF]">Zero-Trace Shield</p>
+                <p class="text-xs text-[#F8FAFC] font-semibold mt-0.5">On-device RAM detection active</p>
               </div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30 shrink-0">0 Bytes</span>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- How ResQnet Works (3-Step Guide) -->
-      <div class="space-y-5">
-        <div class="text-center space-y-1">
-          <p class="text-xs font-bold uppercase tracking-widest text-pink-300">How ResQnet Works</p>
-          <h3 class="text-2xl sm:text-3xl font-extrabold text-white">Three Silent Steps to Instant Protection</h3>
+      <!-- 2. How ResQnet Works (3 steps, pinned on desktop >= 1024px with self-drawing SVG line) -->
+      <div id="section-how-it-works" class="space-y-8 py-4">
+        <div class="text-center space-y-2">
+          <p class="text-xs font-mono font-bold uppercase tracking-widest text-[#2DD4BF]">How ResQnet Works</p>
+          <h3 class="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC]">Three Silent Steps to Instant Protection</h3>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-5">
-          <div class="glass-card rounded-3xl p-6 space-y-3">
-            <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 text-white flex items-center justify-center font-extrabold shadow-md shadow-pink-500/30">1</div>
-            <h4 class="text-base font-bold text-white">Set Secret Wake-Phrase &amp; Trusted Circle</h4>
-            <p class="text-xs text-pink-100/80 leading-relaxed">Choose a natural, inconspicuous phrase and add your Circle 1 &amp; 2 emergency contacts.</p>
-          </div>
-          <div class="glass-card rounded-3xl p-6 space-y-3">
-            <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-500 to-fuchsia-600 text-white flex items-center justify-center font-extrabold shadow-md shadow-rose-500/30">2</div>
-            <h4 class="text-base font-bold text-white">Pocket-Safe RAM Listening</h4>
-            <p class="text-xs text-pink-100/80 leading-relaxed">Audio is processed strictly in volatile on-device RAM with <strong class="text-white">0 bytes sent</strong> to any server.</p>
-          </div>
-          <div class="glass-card rounded-3xl p-6 space-y-3">
-            <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-pink-600 text-white flex items-center justify-center font-extrabold shadow-md shadow-fuchsia-500/30">3</div>
-            <h4 class="text-base font-bold text-white">Silent GPS + "help me now" Dispatch</h4>
-            <p class="text-xs text-pink-100/80 leading-relaxed">The moment your phrase is detected, ResQnet dispatches <strong class="text-white">"help me now"</strong> with your live Google Maps link.</p>
+        <div class="relative">
+          <!-- Self-drawing SVG Connecting Line (desktop) -->
+          <svg class="hidden lg:block absolute top-11 left-[16%] w-[68%] h-6 pointer-events-none z-0" viewBox="0 0 800 24" fill="none" preserveAspectRatio="none">
+            <path id="how-connecting-line" d="M 0 12 L 800 12" stroke="url(#howLineGrad)" stroke-width="2.5" stroke-linecap="round" />
+            <defs>
+              <linearGradient id="howLineGrad" x1="0" y1="0" x2="800" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#2DD4BF" />
+                <stop offset="50%" stop-color="#6366F1" />
+                <stop offset="100%" stop-color="#2DD4BF" />
+              </linearGradient>
+            </defs>
+          </svg>
+
+          <div class="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="how-step-card glass-card rounded-3xl p-6 space-y-3">
+              <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2DD4BF] to-[#0D9488] text-[#070B14] flex items-center justify-center font-extrabold shadow-lg shadow-[#2DD4BF]/25">1</div>
+              <h4 class="text-base font-bold text-[#F8FAFC]">Set Secret Wake-Phrase &amp; Trusted Circle</h4>
+              <p class="text-xs text-[#94A3B8] leading-relaxed">Choose a natural, inconspicuous phrase and add your Circle 1 &amp; 2 emergency contacts.</p>
+            </div>
+            <div class="how-step-card glass-card rounded-3xl p-6 space-y-3">
+              <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#6366F1] to-[#4F46E5] text-[#F8FAFC] flex items-center justify-center font-extrabold shadow-lg shadow-[#6366F1]/25">2</div>
+              <h4 class="text-base font-bold text-[#F8FAFC]">Pocket-Safe RAM Listening</h4>
+              <p class="text-xs text-[#94A3B8] leading-relaxed">Audio is processed strictly in volatile on-device RAM with <strong class="text-[#2DD4BF] font-mono">0 bytes sent</strong> to any server.</p>
+            </div>
+            <div class="how-step-card glass-card rounded-3xl p-6 space-y-3">
+              <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2DD4BF] to-[#6366F1] text-[#070B14] flex items-center justify-center font-extrabold shadow-lg shadow-[#2DD4BF]/25">3</div>
+              <h4 class="text-base font-bold text-[#F8FAFC]">Silent GPS + "help me now" Dispatch</h4>
+              <p class="text-xs text-[#94A3B8] leading-relaxed">The moment your phrase is detected, ResQnet dispatches <strong class="text-[#F8FAFC]">"help me now"</strong> with your live Google Maps link.</p>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- Real-World Use Cases -->
-      <div class="space-y-5">
-        <div class="text-center space-y-1">
-          <p class="text-xs font-bold uppercase tracking-widest text-pink-300">Real-World Use Cases</p>
-          <h3 class="text-2xl sm:text-3xl font-extrabold text-white">Built for Every Moment You Need Backup</h3>
+      <!-- 3. Real-World Use Cases (3D tilt/hover cards 01-04) -->
+      <div id="section-use-cases" class="space-y-6">
+        <div class="text-center space-y-2">
+          <p class="text-xs font-mono font-bold uppercase tracking-widest text-[#2DD4BF]">Real-World Use Cases</p>
+          <h3 class="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC]">Built for Every Moment You Need Backup</h3>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="rounded-3xl p-5 space-y-2.5 border-2 border-[#3b0d24] ring-1 ring-pink-300/40 bg-gradient-to-br from-white/95 via-rose-50/90 to-pink-100/85 text-[#2a0c1c] shadow-lg shadow-pink-500/20">
-            <div class="w-10 h-10 rounded-2xl bg-pink-600 text-white flex items-center justify-center font-bold shadow-sm">01</div>
-            <h4 class="text-sm font-bold text-[#2a0c1c]">Late-Night Commute</h4>
-            <p class="text-xs text-[#5c203e] leading-relaxed">Trigger a silent alert from your pocket in cabs, autos, or walks home without touching your screen.</p>
+          <div class="usecase-tilt-card glass-card rounded-3xl p-5 space-y-3 transition-transform duration-200 hover:border-[#2DD4BF]/45">
+            <div class="w-10 h-10 rounded-2xl bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30 flex items-center justify-center font-mono font-bold">01</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Late-Night Commute</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Trigger a silent alert from your pocket in cabs, autos, or walks home without touching your screen.</p>
           </div>
-          <div class="rounded-3xl p-5 space-y-2.5 border-2 border-[#3b0d24] ring-1 ring-pink-300/40 bg-gradient-to-br from-white/95 via-rose-50/90 to-pink-100/85 text-[#2a0c1c] shadow-lg shadow-pink-500/20">
-            <div class="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center font-bold shadow-sm">02</div>
-            <h4 class="text-sm font-bold text-[#2a0c1c]">Solo Living / Hostel / PG</h4>
-            <p class="text-xs text-[#5c203e] leading-relaxed">Instant voice-activated SOS when you cannot reach your phone or dial a number.</p>
+          <div class="usecase-tilt-card glass-card rounded-3xl p-5 space-y-3 transition-transform duration-200 hover:border-[#2DD4BF]/45">
+            <div class="w-10 h-10 rounded-2xl bg-[#6366F1]/15 text-indigo-300 border border-[#6366F1]/30 flex items-center justify-center font-mono font-bold">02</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Solo Living / Hostel / PG</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Instant voice-activated SOS when you cannot reach your phone or dial a number.</p>
           </div>
-          <div class="rounded-3xl p-5 space-y-2.5 border-2 border-[#3b0d24] ring-1 ring-pink-300/40 bg-gradient-to-br from-white/95 via-rose-50/90 to-pink-100/85 text-[#2a0c1c] shadow-lg shadow-pink-500/20">
-            <div class="w-10 h-10 rounded-2xl bg-fuchsia-600 text-white flex items-center justify-center font-bold shadow-sm">03</div>
-            <h4 class="text-sm font-bold text-[#2a0c1c]">Campus &amp; Workplace Safety</h4>
-            <p class="text-xs text-[#5c203e] leading-relaxed">Discreetly notify trusted peers and security contacts with zero screen popups or vibrations.</p>
+          <div class="usecase-tilt-card glass-card rounded-3xl p-5 space-y-3 transition-transform duration-200 hover:border-[#2DD4BF]/45">
+            <div class="w-10 h-10 rounded-2xl bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30 flex items-center justify-center font-mono font-bold">03</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Campus &amp; Workplace Safety</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Discreetly notify trusted peers and security contacts with zero screen popups or vibrations.</p>
           </div>
-          <div class="rounded-3xl p-5 space-y-2.5 border-2 border-[#3b0d24] ring-1 ring-pink-300/40 bg-gradient-to-br from-white/95 via-rose-50/90 to-pink-100/85 text-[#2a0c1c] shadow-lg shadow-pink-500/20">
-            <div class="w-10 h-10 rounded-2xl bg-pink-600 text-white flex items-center justify-center font-bold shadow-sm">04</div>
-            <h4 class="text-sm font-bold text-[#2a0c1c]">Family &amp; Elderly Care</h4>
-            <p class="text-xs text-[#5c203e] leading-relaxed">Simple voice trigger for parents or grandparents to share live GPS coordinates immediately.</p>
+          <div class="usecase-tilt-card glass-card rounded-3xl p-5 space-y-3 transition-transform duration-200 hover:border-[#2DD4BF]/45">
+            <div class="w-10 h-10 rounded-2xl bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/30 flex items-center justify-center font-mono font-bold">04</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Family &amp; Elderly Care</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Simple voice trigger for parents or grandparents to share live GPS coordinates immediately.</p>
           </div>
         </div>
       </div>
 
-      <!-- Who ResQnet Is For -->
-      <div class="space-y-5">
-        <div class="text-center space-y-1">
-          <p class="text-xs font-bold uppercase tracking-widest text-pink-200">Who ResQnet Is For</p>
-          <h3 class="text-2xl sm:text-3xl font-extrabold text-white">Designed for Everyday Peace of Mind</h3>
+      <!-- 4. Who It's For (Z-axis depth stagger) -->
+      <div id="section-who-for" class="space-y-6 perspective-stage">
+        <div class="text-center space-y-2">
+          <p class="text-xs font-mono font-bold uppercase tracking-widest text-[#6366F1]">Who It's For</p>
+          <h3 class="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC]">Designed for Everyday Peace of Mind</h3>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
-            <div class="w-10 h-10 rounded-2xl bg-pink-500/25 text-pink-100 border border-pink-300/30 flex items-center justify-center font-bold">01</div>
-            <h4 class="text-sm font-bold text-white">Solo Travelers &amp; Commuters</h4>
-            <p class="text-xs text-pink-100/85 leading-relaxed">Stay protected in cabs, trains, or late-night walks with a silent voice trigger from your pocket.</p>
+          <div class="who-depth-card scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-[#151F32] text-[#2DD4BF] border border-[#2DD4BF]/30 flex items-center justify-center font-mono font-bold">01</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Solo Travelers &amp; Commuters</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Stay protected in cabs, trains, or late-night walks with a silent voice trigger from your pocket.</p>
           </div>
-          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
-            <div class="w-10 h-10 rounded-2xl bg-rose-500/25 text-rose-100 border border-rose-300/30 flex items-center justify-center font-bold">02</div>
-            <h4 class="text-sm font-bold text-white">Students &amp; Hostel / PG</h4>
-            <p class="text-xs text-pink-100/85 leading-relaxed">Instant backup for campus commutes and solo living without needing to unlock your phone.</p>
+          <div class="who-depth-card scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-[#151F32] text-indigo-300 border border-[#6366F1]/30 flex items-center justify-center font-mono font-bold">02</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Students &amp; Hostel / PG</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Instant backup for campus commutes and solo living without needing to unlock your phone.</p>
           </div>
-          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
-            <div class="w-10 h-10 rounded-2xl bg-fuchsia-500/25 text-fuchsia-100 border border-fuchsia-300/30 flex items-center justify-center font-bold">03</div>
-            <h4 class="text-sm font-bold text-white">Night-Shift Professionals</h4>
-            <p class="text-xs text-pink-100/85 leading-relaxed">Discreetly alert your trusted circle during late-hour shifts with zero screen popups.</p>
+          <div class="who-depth-card scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-[#151F32] text-[#2DD4BF] border border-[#2DD4BF]/30 flex items-center justify-center font-mono font-bold">03</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Night-Shift Professionals</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Discreetly alert your trusted circle during late-hour shifts with zero screen popups.</p>
           </div>
-          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
-            <div class="w-10 h-10 rounded-2xl bg-pink-500/25 text-pink-100 border border-pink-300/30 flex items-center justify-center font-bold">04</div>
-            <h4 class="text-sm font-bold text-white">Families &amp; Elderly</h4>
-            <p class="text-xs text-pink-100/85 leading-relaxed">Simple, hands-free voice SOS that shares live GPS coordinates with loved ones in seconds.</p>
+          <div class="who-depth-card scroll-3d-card glass-card rounded-3xl p-5 space-y-2.5">
+            <div class="w-10 h-10 rounded-2xl bg-[#151F32] text-[#FB7185] border border-[#FB7185]/30 flex items-center justify-center font-mono font-bold">04</div>
+            <h4 class="text-sm font-bold text-[#F8FAFC]">Families &amp; Elderly</h4>
+            <p class="text-xs text-[#94A3B8] leading-relaxed">Simple, hands-free voice SOS that shares live GPS coordinates with loved ones in seconds.</p>
           </div>
         </div>
       </div>
 
-      <!-- Interactive FAQ Accordion -->
-      <div class="space-y-5 max-w-3xl mx-auto">
-        <div class="text-center space-y-1">
-          <p class="text-xs font-bold uppercase tracking-widest text-pink-200">FAQ</p>
-          <h3 class="text-2xl sm:text-3xl font-extrabold text-white">Frequently Asked Questions</h3>
+      <!-- 5. Privacy & Zero-Trace Security (Animated 0 Bytes Uploaded counter + SVG lock) -->
+      <div id="section-privacy" class="glass-card rounded-[32px] p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+        <div class="lg:col-span-7 space-y-4">
+          <p class="text-xs font-mono font-bold uppercase tracking-widest text-[#2DD4BF]">Privacy &amp; Zero-Trace Security</p>
+          <h3 class="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC]">Your Voice Never Leaves Your Device</h3>
+          <p class="text-sm text-[#94A3B8] leading-relaxed">
+            ResQnet runs wake-phrase detection strictly inside volatile on-device memory. GPS coordinates are encrypted with <span class="font-mono text-[#2DD4BF]">AES-256-GCM</span> before reaching your trusted circle.
+          </p>
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
+            <div class="glass-sub rounded-2xl p-3.5">
+              <div id="privacy-bytes-counter" class="text-xl font-mono font-bold text-[#2DD4BF]">0 Bytes</div>
+              <div class="text-[11px] text-[#94A3B8] mt-0.5">Uploaded Audio</div>
+            </div>
+            <div class="glass-sub rounded-2xl p-3.5">
+              <div class="text-xl font-mono font-bold text-indigo-300">AES-256</div>
+              <div class="text-[11px] text-[#94A3B8] mt-0.5">Encrypted GPS</div>
+            </div>
+            <div class="glass-sub rounded-2xl p-3.5 col-span-2 sm:col-span-1">
+              <div class="text-xl font-mono font-bold text-[#F8FAFC]">0 Popups</div>
+              <div class="text-[11px] text-[#94A3B8] mt-0.5">Covert Lock Mode</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 flex items-center justify-center">
+          <div class="w-48 h-48 rounded-full bg-[#151F32] border border-[#2DD4BF]/30 flex items-center justify-center shadow-[0_0_50px_rgba(45,212,191,0.16)]">
+            <svg class="w-24 h-24 text-[#2DD4BF]" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+              <path id="privacy-lock-shackle" stroke-linecap="round" stroke-linejoin="round" d="M8 11V7a4 4 0 118 0v4" />
+              <rect x="5" y="11" width="14" height="10" rx="3" stroke-linecap="round" stroke-linejoin="round" />
+              <circle cx="12" cy="16" r="1.2" fill="currentColor" />
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. FAQ Accordion -->
+      <div id="section-faq" class="space-y-5 max-w-3xl mx-auto">
+        <div class="text-center space-y-2">
+          <p class="text-xs font-mono font-bold uppercase tracking-widest text-[#2DD4BF]">FAQ</p>
+          <h3 class="text-2xl sm:text-3xl font-extrabold text-[#F8FAFC]">Frequently Asked Questions</h3>
         </div>
 
         <div class="space-y-3">
-          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
-            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+          <details class="faq-item glass-card rounded-2xl p-4 sm:p-5 group transition-all">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-[#F8FAFC]">
               <span>Does it record audio?</span>
-              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+              <span class="text-[#2DD4BF] group-open:rotate-45 transition-transform text-lg leading-none">+</span>
             </summary>
-            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+            <p class="text-xs text-[#94A3B8] leading-relaxed mt-3 pt-3 border-t border-slate-800">
               No. ResQnet processes audio strictly in volatile on-device RAM. Zero bytes of audio are recorded, stored, or uploaded to any server.
             </p>
           </details>
 
-          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
-            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+          <details class="faq-item glass-card rounded-2xl p-4 sm:p-5 group transition-all">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-[#F8FAFC]">
               <span>What happens when screen is locked?</span>
-              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+              <span class="text-[#2DD4BF] group-open:rotate-45 transition-transform text-lg leading-none">+</span>
             </summary>
-            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+            <p class="text-xs text-[#94A3B8] leading-relaxed mt-3 pt-3 border-t border-slate-800">
               Your locked screen stays 100% unchanged — zero popups, zero vibrations, and zero visible alerts — while your secret wake-phrase triggers silent GPS dispatch.
             </p>
           </details>
 
-          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
-            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+          <details class="faq-item glass-card rounded-2xl p-4 sm:p-5 group transition-all">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-[#F8FAFC]">
               <span>How does GPS work?</span>
-              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+              <span class="text-[#2DD4BF] group-open:rotate-45 transition-transform text-lg leading-none">+</span>
             </summary>
-            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+            <p class="text-xs text-[#94A3B8] leading-relaxed mt-3 pt-3 border-t border-slate-800">
               When your secret phrase is detected, ResQnet grabs your exact coordinates, encrypts them with AES-256, and sends a clickable Google Maps link with "help me now" to your trusted circle.
             </p>
           </details>
 
-          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
-            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+          <details class="faq-item glass-card rounded-2xl p-4 sm:p-5 group transition-all">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-[#F8FAFC]">
               <span>Is it free?</span>
-              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+              <span class="text-[#2DD4BF] group-open:rotate-45 transition-transform text-lg leading-none">+</span>
             </summary>
-            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+            <p class="text-xs text-[#94A3B8] leading-relaxed mt-3 pt-3 border-t border-slate-800">
               Yes! Creating your ResQnet account, setting your secret wake-phrase, and protecting your trusted circle is completely free.
             </p>
           </details>
+        </div>
+      </div>
+
+      <!-- 7. Get Started Free + Account Creation / Sign In Form -->
+      <div id="section-get-started" class="max-w-xl mx-auto">
+        <div class="glass-card rounded-[32px] p-6 sm:p-8 space-y-5 border-[#2DD4BF]/25">
+          <div class="text-center space-y-1.5">
+            <p class="text-xs font-mono font-bold uppercase tracking-widest text-[#2DD4BF]">Get Started Free</p>
+            <h3 class="text-xl sm:text-2xl font-extrabold text-[#F8FAFC]">Create Your ResQnet Account</h3>
+            <p class="text-xs text-[#94A3B8]">Register with a verified mobile number and password, or switch to sign in.</p>
+          </div>
+
+          <form id="account-form" class="space-y-4">
+            <div id="account-name-wrap">
+              <label class="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Full Name</label>
+              <input id="account-name" type="text" required placeholder="keshav narayan"
+                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#151F32] border border-slate-700 text-sm text-[#F8FAFC] placeholder-[#94A3B8]/60 focus:outline-none focus:border-[#2DD4BF] focus:ring-2 focus:ring-[#2DD4BF]/25 transition" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Mobile Number (include +91)</label>
+              <input id="account-phone" type="tel" required placeholder="+919876543210" autocomplete="tel"
+                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#151F32] border border-slate-700 text-sm text-[#F8FAFC] placeholder-[#94A3B8]/60 focus:outline-none focus:border-[#2DD4BF] focus:ring-2 focus:ring-[#2DD4BF]/25 transition" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Password (minimum 10 characters)</label>
+              <input id="account-password" type="password" required minlength="10" autocomplete="new-password" placeholder="Create a strong password"
+                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#151F32] border border-slate-700 text-sm text-[#F8FAFC] placeholder-[#94A3B8]/60 focus:outline-none focus:border-[#2DD4BF] focus:ring-2 focus:ring-[#2DD4BF]/25 transition" />
+            </div>
+            <div id="account-otp-wrap" class="hidden">
+              <label class="block text-xs font-semibold text-[#F8FAFC] mb-1.5">SMS verification code</label>
+              <input id="account-otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter SMS code"
+                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#151F32] border border-slate-700 text-sm text-[#F8FAFC]" />
+            </div>
+            <p id="account-error" class="text-xs font-semibold text-[#FB7185] hidden"></p>
+            <button id="btn-create-account" type="submit"
+              class="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-gradient-to-r from-[#2DD4BF] to-[#0D9488] hover:brightness-110 text-[#070B14] text-sm font-bold transition-all cta-teal-glow">
+              Create Account &amp; Continue
+            </button>
+            <div class="flex items-center justify-between text-xs pt-1">
+              <button id="account-mode-toggle" type="button" class="font-semibold text-[#2DD4BF] hover:underline">Already registered? Sign in</button>
+              <button id="account-verify-btn" type="button" class="hidden font-semibold text-[#2DD4BF] hover:underline">Verify phone</button>
+            </div>
+          </form>
         </div>
       </div>
 
@@ -363,12 +585,12 @@
       <footer class="glass-card rounded-3xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
         <div class="space-y-1">
           <div class="flex items-center justify-center sm:justify-start gap-2">
-            <span class="text-sm font-extrabold text-white">ResQnet</span>
-            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">Zero-Trace Privacy</span>
+            <span class="text-sm font-extrabold text-[#F8FAFC]">ResQnet</span>
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30">Zero-Trace Privacy</span>
           </div>
-          <p class="text-xs text-pink-100/80">Silent voice-activated digital guardian with 0 bytes uploaded and AES-256 encrypted GPS.</p>
+          <p class="text-xs text-[#94A3B8]">Silent voice-activated digital guardian with 0 bytes uploaded and AES-256 encrypted GPS.</p>
         </div>
-        <a href="#account-form" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-400 hover:to-rose-500 text-white text-xs font-bold transition-all shadow-md shadow-pink-500/25 whitespace-nowrap">
+        <a href="#account-form" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#2DD4BF] to-[#0D9488] text-[#070B14] text-xs font-bold transition-all shadow-md shadow-[#2DD4BF]/20 whitespace-nowrap">
           Get Started Free
         </a>
       </footer>
@@ -382,37 +604,37 @@
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div class="space-y-1">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200 whitespace-nowrap shrink-0">STEP 1</span>
-              <h2 class="text-sm sm:text-base font-bold text-[#1e1020] tracking-tight">Grant Permissions (Saved Automatically)</h2>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30 whitespace-nowrap shrink-0">STEP 1</span>
+              <h2 class="text-sm sm:text-base font-bold text-[#F8FAFC] tracking-tight">Grant Permissions (Saved Automatically)</h2>
             </div>
-            <p class="text-xs text-[#5c3556]">Grant Microphone &amp; Location once — your permission status is saved in your browser so you won't be asked again on reload.</p>
+            <p class="text-xs text-[#94A3B8]">Grant Microphone &amp; Location once — your permission status is saved in your browser so you won't be asked again on reload.</p>
           </div>
 
           <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
             <!-- Mic Permission -->
             <div class="flex items-center justify-between gap-2 glass-sub px-3 py-2 rounded-2xl">
-              <button id="btn-perm-mic" type="button" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-[#1e1020] text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
-                <svg class="w-3.5 h-3.5 text-rose-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <button id="btn-perm-mic" type="button" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-[#F8FAFC] text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
+                <svg class="w-3.5 h-3.5 text-[#2DD4BF] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4m-4 0h8" />
                 </svg>
                 <span>Enable Mic</span>
               </button>
-              <span id="perm-mic-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white text-[#5c3556] border border-pink-200 whitespace-nowrap shrink-0">Pending</span>
+              <span id="perm-mic-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-[#151F32] text-[#94A3B8] border border-slate-700 whitespace-nowrap shrink-0">Pending</span>
             </div>
 
             <!-- Location Permission -->
             <div class="flex items-center justify-between gap-2 glass-sub px-3 py-2 rounded-2xl">
-              <button id="btn-perm-loc" type="button" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-100 hover:bg-rose-200 border border-rose-300 text-[#1e1020] text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
-                <svg class="w-3.5 h-3.5 text-rose-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <button id="btn-perm-loc" type="button" class="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-[#F8FAFC] text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
+                <svg class="w-3.5 h-3.5 text-[#2DD4BF] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
                 </svg>
                 <span>Enable Location</span>
               </button>
-              <span id="perm-loc-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-white text-[#5c3556] border border-pink-200 whitespace-nowrap shrink-0">Pending</span>
+              <span id="perm-loc-status" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-[#151F32] text-[#94A3B8] border border-slate-700 whitespace-nowrap shrink-0">Pending</span>
             </div>
-            <span id="setup-gps-readout" class="text-[11px] font-mono text-[#5c3556] px-3 py-2 rounded-xl bg-white/90 border border-pink-200 text-center sm:text-left whitespace-nowrap">Waiting for GPS...</span>
+            <span id="setup-gps-readout" class="text-[11px] font-mono text-[#94A3B8] px-3 py-2 rounded-xl bg-[#151F32] border border-slate-700 text-center sm:text-left whitespace-nowrap">Waiting for GPS...</span>
           </div>
         </div>
       </div>
@@ -424,73 +646,73 @@
           <div class="flex items-center justify-between">
             <div>
               <div class="flex items-center gap-2">
-                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200 whitespace-nowrap shrink-0">STEP 2</span>
-                <h2 class="text-sm sm:text-base font-bold text-[#1e1020] tracking-tight">Guardian Setup</h2>
+                <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-[#6366F1]/20 text-indigo-300 border border-[#6366F1]/35 whitespace-nowrap shrink-0">STEP 2</span>
+                <h2 class="text-sm sm:text-base font-bold text-[#F8FAFC] tracking-tight">Guardian Setup</h2>
               </div>
-              <p class="text-xs text-[#5c3556] mt-1">Set your secret Wake-Phrase and trusted contacts who receive your <strong class="text-[#1e1020]">"help me now"</strong> + Google Maps link.</p>
+              <p class="text-xs text-[#94A3B8] mt-1">Set your secret Wake-Phrase and trusted contacts who receive your <strong class="text-[#F8FAFC]">"help me now"</strong> + Google Maps link.</p>
             </div>
-            <span id="config-save-status" class="px-2.5 py-1 rounded-full text-[11px] bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono hidden">Saved</span>
+            <span id="config-save-status" class="px-2.5 py-1 rounded-full text-[11px] bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30 font-mono hidden">Saved</span>
           </div>
 
           <form id="config-form" class="space-y-4">
             <div>
-              <label class="block text-xs font-semibold text-[#5c3556] mb-1.5">Custom Covert Wake-Phrase</label>
+              <label class="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Custom Covert Wake-Phrase</label>
               <input id="input-wake-phrase" type="text" value="Check the blue notebook"
-                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition"
+                class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#151F32] border border-slate-700 text-sm text-[#F8FAFC] placeholder-[#94A3B8]/60 focus:outline-none focus:border-[#2DD4BF] focus:ring-2 focus:ring-[#2DD4BF]/25 transition"
                 placeholder="e.g. Check the blue notebook" />
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label class="block text-xs font-semibold text-[#5c3556] mb-1.5">Circle 1 (Primary Contact)</label>
+                <label class="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Circle 1 (Primary Contact)</label>
                 <input id="input-circle1" type="tel" placeholder="enter number"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-xs text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#151F32] border border-slate-700 text-xs text-[#F8FAFC] placeholder-[#94A3B8]/60 focus:outline-none focus:border-[#2DD4BF] focus:ring-2 focus:ring-[#2DD4BF]/25 transition" />
               </div>
               <div>
-                <label class="block text-xs font-semibold text-[#5c3556] mb-1.5">Circle 2 (Secondary Contact)</label>
+                <label class="block text-xs font-semibold text-[#F8FAFC] mb-1.5">Circle 2 (Secondary Contact)</label>
                 <input id="input-circle2" type="tel" placeholder="enter number"
-                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-xs text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#151F32] border border-slate-700 text-xs text-[#F8FAFC] placeholder-[#94A3B8]/60 focus:outline-none focus:border-[#2DD4BF] focus:ring-2 focus:ring-[#2DD4BF]/25 transition" />
               </div>
             </div>
 
-            <button type="submit" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-[#1e1020] text-xs sm:text-sm font-semibold transition-all">
+            <button type="submit" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#151F32] hover:bg-slate-800 border border-slate-700 text-[#F8FAFC] text-xs sm:text-sm font-semibold transition-all">
               Save Wake-Phrase &amp; Circle Config
             </button>
           </form>
         </div>
 
         <!-- Step 3: Voice Shield & Covert Lock Mode -->
-        <div class="lg:col-span-5 glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+        <div class="lg:col-span-5 glass-card rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5 border-[#2DD4BF]/25">
           <div class="space-y-3">
             <div class="flex items-center gap-2">
-              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-rose-100 text-rose-700 border border-rose-200">STEP 3</span>
-              <h2 class="text-sm sm:text-base font-bold text-[#1e1020] tracking-tight">Voice Shield &amp; Covert Lock</h2>
+              <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30">STEP 3</span>
+              <h2 class="text-sm sm:text-base font-bold text-[#F8FAFC] tracking-tight">Voice Shield &amp; Covert Lock</h2>
             </div>
-            <p class="text-xs text-[#5c3556] leading-relaxed">
-              Lock your screen with Voice Shield active. When you speak your saved Wake-Phrase, ResQnet silently grabs your GPS and sends <strong class="text-[#1e1020]">"help me now"</strong> + your Google Maps location to Circle 1 &amp; 2 — with <strong class="text-[#1e1020]">zero popups or alerts</strong> on your screen.
+            <p class="text-xs text-[#94A3B8] leading-relaxed">
+              Lock your screen with Voice Shield active. When you speak your saved Wake-Phrase, ResQnet silently grabs your GPS and sends <strong class="text-[#F8FAFC]">"help me now"</strong> + your Google Maps location to Circle 1 &amp; 2 — with <strong class="text-[#F8FAFC]">zero popups or alerts</strong> on your screen.
             </p>
           </div>
 
-          <div class="glass-sub rounded-2xl p-3.5 space-y-1.5">
+          <div class="glass-sub rounded-2xl p-3.5 space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <span class="text-[#5c3556]">Voice Shield Status</span>
-              <span id="voice-shield-status" class="font-mono font-semibold text-rose-700">Standby</span>
+              <span class="text-[#94A3B8]">Voice Shield Status</span>
+              <span id="voice-shield-status" class="font-mono font-semibold text-[#2DD4BF]">Standby</span>
             </div>
             <div class="flex items-center justify-between text-xs">
-              <span class="text-[#5c3556]">Privacy Guarantee</span>
-              <span id="header-bytes-label" class="font-mono font-semibold text-emerald-700">0 bytes uploaded</span>
+              <span class="text-[#94A3B8]">Privacy Guarantee</span>
+              <span id="header-bytes-label" class="font-mono font-semibold text-[#2DD4BF]">0 bytes uploaded</span>
             </div>
           </div>
 
-          <div class="space-y-2.5">
-            <button id="btn-activate-lock" type="button" class="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs sm:text-sm font-bold transition-all shadow-lg shadow-pink-500/25 flex items-center justify-center gap-2">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <div class="space-y-3">
+            <button id="btn-activate-lock" type="button" class="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#2DD4BF] to-[#0D9488] hover:brightness-110 text-[#070B14] text-sm font-extrabold transition-all cta-teal-glow flex items-center justify-center gap-2">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
               </svg>
               Activate Voice Shield &amp; Lock Screen
             </button>
 
-            <button id="btn-test-voice" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white hover:bg-pink-50 border border-pink-300 text-rose-700 text-xs font-semibold transition-all">
+            <button id="btn-test-voice" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#151F32] hover:bg-slate-800 border border-slate-700 text-[#94A3B8] hover:text-[#F8FAFC] text-xs font-semibold transition-all">
               Test Voice Phrase (Send "help me now" + GPS)
             </button>
           </div>
@@ -503,47 +725,47 @@
       <!-- Connection & Action Bar -->
       <div class="glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div class="flex flex-wrap items-center gap-2.5">
-          <span class="text-xs text-[#5c3556] font-semibold">Session Token:</span>
+          <span class="text-xs text-[#94A3B8] font-semibold">Session Token:</span>
           <input id="guardian-token-input" type="text" placeholder="Auto-filled on SOS or paste token"
-            class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white border border-pink-200 text-xs font-mono text-[#1e1020] w-48 sm:w-56 focus:outline-none focus:border-pink-500" />
-          <button id="btn-connect-sse" type="button" class="min-h-[40px] px-4 py-2 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20">
+            class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-[#151F32] border border-slate-700 text-xs font-mono text-[#F8FAFC] w-48 sm:w-56 focus:outline-none focus:border-[#2DD4BF]" />
+          <button id="btn-connect-sse" type="button" class="min-h-[40px] px-4 py-2 rounded-2xl bg-gradient-to-r from-[#2DD4BF] to-[#0D9488] text-[#070B14] text-xs font-bold transition-all shadow-md shadow-[#2DD4BF]/20">
             Connect Live
           </button>
-          <span id="guardian-sse-status" class="text-xs font-mono text-[#5c3556]">SSE: Disconnected</span>
+          <span id="guardian-sse-status" class="text-xs font-mono text-[#94A3B8]">SSE: Disconnected</span>
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <span id="guardian-tier-badge" class="px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-pink-100 text-rose-800 border border-pink-200">
+          <span id="guardian-tier-badge" class="px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-[#151F32] text-[#94A3B8] border border-slate-700">
             IDLE
           </span>
-          <button id="btn-guardian-checkin" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white hover:bg-pink-50 border border-pink-200 text-[#1e1020] text-xs font-semibold transition-all">
+          <button id="btn-guardian-checkin" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-[#151F32] hover:bg-slate-800 border border-slate-700 text-[#F8FAFC] text-xs font-semibold transition-all">
             Disguised Check-In
           </button>
-          <button id="btn-guardian-tier3" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-rose-500/20">
+          <button id="btn-guardian-tier3" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-[#FB7185] hover:bg-rose-500 text-[#070B14] text-xs font-bold transition-all shadow-md shadow-[#FB7185]/25">
             Escalate Tier 3
           </button>
-          <button id="btn-guardian-disarm" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 text-xs font-semibold transition-all">
+          <button id="btn-guardian-disarm" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-[#2DD4BF]/15 hover:bg-[#2DD4BF]/25 border border-[#2DD4BF]/35 text-[#2DD4BF] text-xs font-semibold transition-all">
             Disarm
           </button>
         </div>
       </div>
 
       <!-- Sent Emergency Message Banner -->
-      <div class="glass-card rounded-3xl p-5 border-rose-200 space-y-2.5">
+      <div class="glass-card rounded-3xl p-5 border-[#FB7185]/30 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-rose-700">Sent Emergency Message (to Circle 1 &amp; 2)</span>
-          <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-pink-100 text-rose-700 border border-pink-200">AES-GCM E2EE Verified</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-[#FB7185]">Sent Emergency Message (to Circle 1 &amp; 2)</span>
+          <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30">AES-GCM E2EE Verified</span>
         </div>
-        <div id="sent-emergency-message" class="glass-sub rounded-2xl p-3.5 text-xs sm:text-sm font-mono text-[#1e1020] break-all">
+        <div id="sent-emergency-message" class="glass-sub rounded-2xl p-3.5 text-xs sm:text-sm font-mono text-[#F8FAFC] break-all">
           Waiting for Wake-Phrase trigger... When triggered, contacts receive: "help me now — Live Location: https://www.google.com/maps?q=..."
         </div>
         <div class="flex flex-wrap items-center gap-2.5 pt-1">
           <a id="btn-whatsapp-fallback" href="#" target="_blank" rel="noopener noreferrer"
-            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 text-xs font-semibold transition flex items-center gap-1.5">
+            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#2DD4BF]/15 hover:bg-[#2DD4BF]/25 border border-[#2DD4BF]/35 text-[#2DD4BF] text-xs font-semibold transition flex items-center gap-1.5">
             Send via WhatsApp Now
           </a>
           <a id="btn-sms-fallback" href="#"
-            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-rose-900 text-xs font-semibold transition flex items-center gap-1.5">
+            class="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#6366F1]/20 hover:bg-[#6366F1]/30 border border-[#6366F1]/35 text-indigo-200 text-xs font-semibold transition flex items-center gap-1.5">
             Send via SMS Now
           </a>
         </div>
@@ -555,15 +777,15 @@
         <div class="lg:col-span-7 glass-card rounded-3xl p-5 flex flex-col space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 class="text-sm font-bold text-[#1e1020]">Live Google Map Location</h2>
-              <p id="guardian-gps-readout" class="text-xs font-mono text-[#5c3556] mt-0.5">Waiting for live GPS...</p>
+              <h2 class="text-sm font-bold text-[#F8FAFC]">Live Google Map Location</h2>
+              <p id="guardian-gps-readout" class="text-xs font-mono text-[#94A3B8] mt-0.5">Waiting for live GPS...</p>
             </div>
             <a id="google-maps-link" href="https://www.google.com/maps?q=28.6139,77.2090" target="_blank" rel="noopener noreferrer"
-              class="min-h-[36px] px-3 py-1.5 rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-300 text-rose-800 text-xs font-semibold transition flex items-center gap-1.5">
+              class="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#151F32] hover:bg-slate-800 border border-slate-700 text-[#2DD4BF] text-xs font-semibold transition flex items-center gap-1.5">
               Open in Google Maps
             </a>
           </div>
-          <div class="w-full h-80 sm:h-96 rounded-2xl overflow-hidden border border-pink-200 bg-white">
+          <div class="w-full h-80 sm:h-96 rounded-2xl overflow-hidden border border-slate-800 bg-[#0F172A]">
             <iframe
               id="google-map-iframe"
               title="ResQnet Live Google Map"
@@ -578,11 +800,11 @@
         <!-- Server Ghost Dispatch Feed -->
         <div class="lg:col-span-5 glass-card rounded-3xl p-5 flex flex-col">
           <div class="flex items-center justify-between mb-3">
-            <h3 class="text-xs font-bold text-rose-700 uppercase tracking-wider">Server Ghost Dispatch Feed</h3>
-            <span class="text-[10px] font-mono text-rose-700 bg-pink-100 px-2 py-0.5 rounded-full border border-pink-200">0 trace on victim phone</span>
+            <h3 class="text-xs font-bold text-[#2DD4BF] uppercase tracking-wider">Server Ghost Dispatch Feed</h3>
+            <span class="text-[10px] font-mono text-[#2DD4BF] bg-[#2DD4BF]/10 px-2 py-0.5 rounded-full border border-[#2DD4BF]/25">0 trace on victim phone</span>
           </div>
           <div id="guardian-dispatch-feed" class="space-y-2.5 max-h-96 overflow-y-auto scrollbar-thin text-xs">
-            <p class="text-[#5c3556] font-mono">Waiting for server dispatch events...</p>
+            <p class="text-[#94A3B8] font-mono">Waiting for server dispatch events...</p>
           </div>
         </div>
       </div>
@@ -591,9 +813,9 @@
 
   <!-- ==================== FULL-SCREEN COVERT LOCKED OVERLAY ==================== -->
   <!-- Realistic smartphone lock bezel; stays 100% visually unchanged when wake-phrase triggers! -->
-  <div id="covert-lock-overlay" class="fixed inset-0 z-50 bg-black/95 backdrop-blur-xl hidden items-center justify-center p-3 sm:p-4 select-none">
+  <div id="covert-lock-overlay" class="fixed inset-0 z-50 bg-[#070B14]/95 backdrop-blur-xl hidden items-center justify-center p-3 sm:p-4 select-none">
     <div class="phone-bezel w-full max-w-[340px] h-[88vh] max-h-[660px] rounded-[46px] sm:rounded-[50px] p-[9px] sm:p-[10px] relative">
-      <div class="w-full h-full rounded-[38px] sm:rounded-[42px] bg-black overflow-hidden flex flex-col justify-between p-6 sm:p-7">
+      <div class="w-full h-full rounded-[38px] sm:rounded-[42px] bg-[#070B14] overflow-hidden flex flex-col justify-between p-6 sm:p-7">
         <div class="flex items-center justify-between text-xs text-slate-400 font-medium">
           <span>5G</span>
           <div class="w-20 h-4 bg-slate-950 rounded-full border border-slate-800/80"></div>
@@ -622,14 +844,14 @@
   </div>
 
   <!-- ==================== INSTALL / DOWNLOAD APP MODAL ==================== -->
-  <div id="install-modal" class="fixed inset-0 z-50 bg-rose-950/40 backdrop-blur-md hidden items-center justify-center p-4">
+  <div id="install-modal" class="fixed inset-0 z-50 bg-[#070B14]/80 backdrop-blur-md hidden items-center justify-center p-4">
     <div class="glass-card w-full max-w-md rounded-3xl p-6 space-y-5 relative">
       <div class="flex items-start justify-between gap-3">
         <div>
-          <h2 class="text-base font-bold text-[#1e1020]">Install or Download ResQnet</h2>
-          <p class="text-xs text-[#5c3556] mt-1">Run ResQnet as a standalone mobile/desktop app or install the Android background service.</p>
+          <h2 class="text-base font-bold text-[#F8FAFC]">Install or Download ResQnet</h2>
+          <p class="text-xs text-[#94A3B8] mt-1">Run ResQnet as a standalone mobile/desktop app or install the Android background service.</p>
         </div>
-        <button id="btn-close-install-modal" type="button" class="min-h-[40px] min-w-[40px] rounded-xl bg-pink-100 hover:bg-pink-200 border border-pink-200 text-[#1e1020] flex items-center justify-center" aria-label="Close modal">
+        <button id="btn-close-install-modal" type="button" class="min-h-[40px] min-w-[40px] rounded-xl bg-[#151F32] hover:bg-slate-800 border border-slate-700 text-[#F8FAFC] flex items-center justify-center" aria-label="Close modal">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
           </svg>
@@ -639,13 +861,13 @@
       <!-- Option A: PWA Install -->
       <div class="glass-sub rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-rose-700 uppercase tracking-wider">Option 1: Web App (PWA)</span>
-          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">Android / iOS / Desktop</span>
+          <span class="text-xs font-bold text-[#2DD4BF] uppercase tracking-wider">Option 1: Web App (PWA)</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#2DD4BF]/15 text-[#2DD4BF] border border-[#2DD4BF]/30">Android / iOS / Desktop</span>
         </div>
-        <p id="pwa-install-hint" class="text-xs text-[#5c3556] leading-relaxed">
-          Install directly from your browser with offline caching &amp; full-screen standalone mode. On iOS Safari: tap <strong>Share &rarr; Add to Home Screen</strong>.
+        <p id="pwa-install-hint" class="text-xs text-[#94A3B8] leading-relaxed">
+          Install directly from your browser with offline caching &amp; full-screen standalone mode. On iOS Safari: tap <strong class="text-[#F8FAFC]">Share &rarr; Add to Home Screen</strong>.
         </p>
-        <button id="btn-pwa-install-confirm" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-lg shadow-pink-500/20">
+        <button id="btn-pwa-install-confirm" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-[#2DD4BF] to-[#0D9488] text-[#070B14] text-xs font-bold transition-all shadow-lg shadow-[#2DD4BF]/20">
           Add to Home Screen / Install PWA
         </button>
       </div>
@@ -653,20 +875,20 @@
       <!-- Option B: Android Background Service Bundle -->
       <div class="glass-sub rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-bold text-pink-700 uppercase tracking-wider">Option 2: Android Native Service</span>
-          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-pink-100 text-rose-700 border border-pink-200">Screen-Off Wake</span>
+          <span class="text-xs font-bold text-indigo-300 uppercase tracking-wider">Option 2: Android Native Service</span>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#6366F1]/15 text-indigo-300 border border-[#6366F1]/30">Screen-Off Wake</span>
         </div>
-        <p class="text-xs text-[#5c3556] leading-relaxed">
-          Install the compiled <strong>ResQnet.apk</strong> built by GitHub Actions (includes <code class="text-[#1e1020] font-mono">SEND_SMS</code> + locked-screen voice service), or download the Android Studio source zip.
+        <p class="text-xs text-[#94A3B8] leading-relaxed">
+          Install the compiled <strong class="text-[#F8FAFC]">ResQnet.apk</strong> built by GitHub Actions (includes <code class="text-[#2DD4BF] font-mono">SEND_SMS</code> + locked-screen voice service), or download the Android Studio source zip.
         </p>
         <div class="flex flex-col gap-2">
-          <a href="https://github.com/krishnachandra81973-ui/ResQnet/releases/latest/download/ResQnet.apk" target="_blank" rel="noopener noreferrer" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20 flex items-center justify-center gap-2">
+          <a href="https://github.com/krishnachandra81973-ui/ResQnet/releases/latest/download/ResQnet.apk" target="_blank" rel="noopener noreferrer" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#151F32] hover:bg-slate-800 border border-[#2DD4BF]/40 text-[#2DD4BF] text-xs font-semibold transition-all flex items-center justify-center gap-2">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
             </svg>
             Download ResQnet.apk (GitHub Release)
           </a>
-          <a href="/downloads/resqnet-android.zip" download="resqnet-android.zip" class="w-full min-h-[40px] py-2 px-4 rounded-2xl bg-white hover:bg-pink-50 border border-pink-300 text-[#5c3556] text-xs font-semibold transition-all flex items-center justify-center gap-2">
+          <a href="/downloads/resqnet-android.zip" download="resqnet-android.zip" class="w-full min-h-[40px] py-2 px-4 rounded-2xl bg-[#0F172A] hover:bg-slate-800 border border-slate-700 text-[#94A3B8] text-xs font-semibold transition-all flex items-center justify-center gap-2">
             Download Android Source Code (.zip)
           </a>
         </div>
@@ -676,5 +898,6 @@
 
   <script>window.RESQNET_API_BASE = "";</script>
   <script type="module" src="/js/app.js?v=10"></script>
+  <script type="module" src="/js/experience3d.js"></script>
 </body>
 </html>
