@@ -31,15 +31,42 @@ async function supabaseAuth(path, body) {
   return data;
 }
 
+async function supabaseAdminCreateUser({ phone, password, fullName }) {
+  const { url, key } = getSupabaseAdmin();
+  const response = await fetch(`${url}/auth/v1/admin/users`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone, password, phone_confirm: true, user_metadata: { full_name: fullName } })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.msg || data.message || data.error_description || data.error || 'Account creation failed.');
+    error.statusCode = response.status;
+    throw error;
+  }
+  return data;
+}
+
 router.post('/register', async (req, res, next) => {
   try {
     const { name, phone, password } = req.body || {};
     if (!name?.trim() || !/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || password.length < 10) {
       return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 10 characters.' });
     }
-    const result = await supabaseAuth('signup', { phone, password, data: { full_name: name.trim() } });
-    if (result.session) setAuthCookies(res,result.session);
-    res.status(201).json({ ok: true, verificationRequired: !result.session, message: 'If phone confirmation is enabled, enter the SMS verification code sent to your number.', session: result.session ? { expires_at: result.session.expires_at } : null, user: result.user ? { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || name.trim() } : null });
+    const fullName = name.trim();
+    await supabaseAdminCreateUser({ phone, password, fullName });
+    const result = await supabaseAuth('token?grant_type=password', { phone, password });
+    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+      return res.status(401).json({ ok: false, error: 'Account created, but automatic sign-in failed.' });
+    }
+    setAuthCookies(res, result.session);
+    res.status(201).json({
+      ok: true,
+      verificationRequired: false,
+      message: 'Account created and signed in.',
+      session: { expires_at: result.session.expires_at },
+      user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || fullName }
+    });
   } catch (error) { next(error); }
 });
 
