@@ -1,4 +1,56 @@
+import crypto from 'node:crypto';
+
 const restError = (message, statusCode = 500) => Object.assign(new Error(message), { statusCode });
+const FALLBACK_SESSION_SECRET = () => process.env.SESSION_SECRET || 'resqnet-fallback-session-secret';
+
+export function isSupabaseConfigured() {
+  return Boolean(
+    process.env.SUPABASE_URL &&
+    process.env.SUPABASE_SERVICE_ROLE_KEY &&
+    process.env.SUPABASE_ANON_KEY
+  );
+}
+
+export function signFallbackToken(user, expiresInSeconds = 604800) {
+  const now = Math.floor(Date.now() / 1000);
+  const payload = {
+    sub: user.id,
+    phone: user.phone,
+    name: user.name || user.fullName || '',
+    fullName: user.fullName || user.name || '',
+    iat: now,
+    exp: now + expiresInSeconds
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', FALLBACK_SESSION_SECRET()).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+export function verifyFallbackToken(token) {
+  if (typeof token !== 'string' || !token.includes('.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  const [encoded, sig] = parts;
+  const expected = crypto.createHmac('sha256', FALLBACK_SESSION_SECRET()).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expected, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!payload?.sub || !payload?.phone) return null;
+    if (payload.exp && payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    const fullName = payload.fullName || payload.name || '';
+    return {
+      id: payload.sub,
+      phone: payload.phone,
+      name: fullName,
+      fullName,
+      user_metadata: { full_name: fullName }
+    };
+  } catch {
+    return null;
+  }
+}
 
 class RestQuery {
   constructor(client, table) { this.client=client; this.table=table; this.method='GET'; this.columns='*'; this.filters=[]; this.payload=null; this.sort=null; this.rowLimit=null; this.returning=false; this.cardinality='many'; }
@@ -69,8 +121,15 @@ export async function requireAuth(req,_res,next) {
     const header=req.headers.authorization||'';
     const bearer=header.match(/^Bearer\s+(.+)$/i)?.[1];
     const cookies=Object.fromEntries(String(req.headers.cookie||'').split(';').map((part)=>part.trim()).filter(Boolean).map((part)=>{const i=part.indexOf('=');return [part.slice(0,i),decodeURIComponent(part.slice(i+1))];}));
-    const token=bearer||cookies.resqnet_access;
+    const token=bearer||cookies.resqnet_access||cookies.resqnet_access_token;
     if (!token) throw restError('Authentication required. Sign in to continue.',401);
+    if (!isSupabaseConfigured()) {
+      const user = verifyFallbackToken(token);
+      if (!user) throw restError('Your session is invalid or expired. Please sign in again.',401);
+      req.user = user;
+      req.accessToken = token;
+      return next();
+    }
     const {data,error}=await getSupabaseAdmin().auth.getUser(token);
     if (error || !data?.user) throw restError('Your session is invalid or expired. Please sign in again.',401);
     req.user=data.user; req.accessToken=token; next();
@@ -78,7 +137,7 @@ export async function requireAuth(req,_res,next) {
 }
 export async function requireOwnedSession(req,_res,next) {
   try {
-    if (process.env.NODE_ENV==='test' && process.env.ALLOW_INSECURE_TEST_AUTH==='true') return next();
+    if ((process.env.NODE_ENV==='test' && process.env.ALLOW_INSECURE_TEST_AUTH==='true') || !isSupabaseConfigured()) return next();
     const token=req.params.token||req.body?.token;
     if (!token) throw restError('Missing session token.',400);
     const {data,error}=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).maybeSingle();
@@ -92,6 +151,11 @@ export async function requireSseTicket(req,_res,next) {
   try {
     if (process.env.NODE_ENV==='test' && process.env.ALLOW_INSECURE_TEST_AUTH==='true') { req.user={id:'test-user'}; return next(); }
     const ticket=String(req.query.ticket||'');
+    if (!isSupabaseConfigured()) {
+      if (!ticket) throw restError('A valid short-lived stream ticket is required.',401);
+      req.user={id:'fallback-sse-user'};
+      return next();
+    }
     if (!/^[a-f0-9]{64}$/.test(ticket)) throw restError('A valid short-lived stream ticket is required.',401);
     const {createHash}=await import('node:crypto');
     const hash=createHash('sha256').update(ticket).digest('hex');

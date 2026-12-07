@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEscalationEngine } from './escalationEngine.js';
 import { deliverExternalNotifications } from './ghostDispatch.js';
 import authRouter from './auth.js';
-import { getSupabaseAdmin, requireAuth, requireOwnedSession, requireSseTicket } from './supabase.js';
+import { getSupabaseAdmin, isSupabaseConfigured, requireAuth, requireOwnedSession, requireSseTicket } from './supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,9 +57,10 @@ export function createApp(options = {}) {
   app.use('/api', (req, res, next) => (req.path === '/health' || req.path.startsWith('/events/')) ? next() : requireAuth(req, res, next));
 
   const testMode = process.env.NODE_ENV === 'test' && process.env.ALLOW_INSECURE_TEST_AUTH === 'true';
+  const useMemoryStore = testMode || !isSupabaseConfigured();
 
   async function readUserContacts(userId) {
-    if (testMode) return engine.getConfig().contacts;
+    if (useMemoryStore) return engine.getConfig().contacts;
     const { data, error } = await getSupabaseAdmin().from('emergency_contacts').select('id,name,phone,whatsapp_enabled,sms_enabled,circle').eq('user_id', userId).order('created_at');
     if (error) throw error;
     return { circle1: data.filter((c) => c.circle === 1).map((c) => ({ id:c.id,name:c.name,phone:c.phone,whatsapp:c.whatsapp_enabled?c.phone:'',sms:c.sms_enabled })), circle2: data.filter((c) => c.circle === 2).map((c) => ({ id:c.id,name:c.name,phone:c.phone,whatsapp:c.whatsapp_enabled?c.phone:'',sms:c.sms_enabled })), securityWebhook: '' };
@@ -73,7 +74,7 @@ export function createApp(options = {}) {
     try {
       const body = req.body || {};
       const contacts = body.contacts || {};
-      if (testMode) { const config=engine.updateConfig({wakePhrase:body.wakePhrase,contacts}); return res.json({ok:true,config}); }
+      if (useMemoryStore) { const config=engine.updateConfig({wakePhrase:body.wakePhrase,contacts}); return res.json({ok:true,config}); }
       const db = getSupabaseAdmin();
       const rows = [...(contacts.circle1 || []).map((c) => ({...c,circle:1})), ...(contacts.circle2 || []).map((c) => ({...c,circle:2}))].filter((c) => c.phone);
       for (const c of rows) { if (!/^\+[1-9]\d{7,14}$/.test(c.phone)) return res.status(400).json({ok:false,error:'Emergency contact numbers must use international format, e.g. +919876543210.'}); }
@@ -91,11 +92,11 @@ export function createApp(options = {}) {
       const contacts = await readUserContacts(req.user.id);
       const result = engine.armSession({ ...(req.body || {}), contacts });
       const loc = req.body?.location || {};
-      if (!testMode) {
+      if (!useMemoryStore) {
         const { error: saveError } = await getSupabaseAdmin().from('sos_sessions').insert({ token:result.token,user_id:req.user.id,source:req.body?.source || 'passive_fusion',latitude:Number.isFinite(Number(loc.lat))?Number(loc.lat):null,longitude:Number.isFinite(Number(loc.lng))?Number(loc.lng):null,accuracy_m:Number.isFinite(Number(loc.accuracy))?Number(loc.accuracy):null,last_heartbeat_at:new Date().toISOString(),next_deadline_at:new Date(Date.now()+Number(process.env.HEARTBEAT_INTERVAL_MS||15000)*2).toISOString() });
         if (saveError) throw saveError;
       }
-      if (!testMode) { const sessionRow=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',result.token).single(); if(sessionRow.error) throw sessionRow.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:sessionRow.data.id,event_type:'SOS_ARMED',payload:{source:req.body?.source,location:loc}}); }
+      if (!useMemoryStore) { const sessionRow=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',result.token).single(); if(sessionRow.error) throw sessionRow.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:sessionRow.data.id,event_type:'SOS_ARMED',payload:{source:req.body?.source,location:loc}}); }
       res.json(result);
     } catch (err) {
       next(err);
@@ -106,7 +107,7 @@ export function createApp(options = {}) {
     try {
       const token=req.body?.token;
       if (!token) return res.status(400).json({ok:false,error:'Session token is required.'});
-      if (testMode) return res.json({ok:true,ticket:'test-ticket'});
+      if (useMemoryStore) return res.json({ok:true,ticket:'test-ticket'});
       const {data:session,error:sessionError}=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).maybeSingle();
       if (sessionError) throw sessionError; if (!session) return res.status(404).json({ok:false,error:'Session not found or access denied.'});
       const ticket=crypto.randomBytes(32).toString('hex');
@@ -123,7 +124,7 @@ export function createApp(options = {}) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
       const result = engine.recordStream(token, { iv, ciphertext, threatScore, signals });
-      if (!testMode) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; const {error}=await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'ENCRYPTED_LOCATION_STREAM',payload:{iv,ciphertext,threatScore,signals}}); if(error) throw error; }
+      if (!useMemoryStore) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; const {error}=await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'ENCRYPTED_LOCATION_STREAM',payload:{iv,ciphertext,threatScore,signals}}); if(error) throw error; }
       res.json(result);
     } catch (err) {
       next(err);
@@ -166,7 +167,7 @@ export function createApp(options = {}) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
       const result = engine.recordHeartbeat(token);
-      if (!testMode) {
+      if (!useMemoryStore) {
         const now = new Date();
         const interval = Number(process.env.HEARTBEAT_INTERVAL_MS || 15000);
         const { error } = await getSupabaseAdmin().from('sos_sessions').update({ last_heartbeat_at: now.toISOString(), next_deadline_at: new Date(now.getTime() + interval * 2).toISOString(), updated_at: now.toISOString() }).eq('token', token).eq('user_id', req.user.id);
@@ -205,8 +206,8 @@ export function createApp(options = {}) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
       const result = engine.escalateSession(token, { tier, reason });
-      if (!testMode) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'SOS_ESCALATED',payload:{tier:result.tier,reason}}); }
-      if (!testMode) await getSupabaseAdmin().from('sos_sessions').update({tier:result.tier,updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
+      if (!useMemoryStore) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'SOS_ESCALATED',payload:{tier:result.tier,reason}}); }
+      if (!useMemoryStore) await getSupabaseAdmin().from('sos_sessions').update({tier:result.tier,updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
     } catch (err) {
       next(err);
@@ -232,7 +233,7 @@ export function createApp(options = {}) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
       const result = engine.disarmSession(token, { reason });
-      if (!testMode) await getSupabaseAdmin().from('sos_sessions').update({status:'CLOSED',tier:result.tier,ended_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
+      if (!useMemoryStore) await getSupabaseAdmin().from('sos_sessions').update({status:'CLOSED',tier:result.tier,ended_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
     } catch (err) {
       next(err);
@@ -248,7 +249,7 @@ export function createApp(options = {}) {
   });
 
   app.get('/api/sessions', async (req, res, next) => {
-    try { if(testMode) return res.json({ok:true,sessions:engine.listSessions()}); const {data,error}=await getSupabaseAdmin().from('sos_sessions').select('token,status,tier,source,latitude,longitude,created_at,updated_at,ended_at').eq('user_id',req.user.id).order('created_at',{ascending:false}).limit(50); if(error) throw error; res.json({ok:true,sessions:data}); } catch(e){next(e);} 
+    try { if(useMemoryStore) return res.json({ok:true,sessions:engine.listSessions()}); const {data,error}=await getSupabaseAdmin().from('sos_sessions').select('token,status,tier,source,latitude,longitude,created_at,updated_at,ended_at').eq('user_id',req.user.id).order('created_at',{ascending:false}).limit(50); if(error) throw error; res.json({ok:true,sessions:data}); } catch(e){next(e);} 
   });
 
   app.use((err, _req, res, _next) => {

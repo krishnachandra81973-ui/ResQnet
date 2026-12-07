@@ -1,7 +1,52 @@
+import crypto from 'node:crypto';
 import express from 'express';
-import { getSupabaseAnonConfig, getSupabaseAdmin, requireAuth } from './supabase.js';
+import {
+  getSupabaseAnonConfig,
+  getSupabaseAdmin,
+  isSupabaseConfigured,
+  requireAuth,
+  signFallbackToken,
+  verifyFallbackToken
+} from './supabase.js';
 
 const router = express.Router();
+const fallbackUsers = new Map();
+
+function formatE164(value) {
+  const cleaned = String(value || '').replace(/[\s()-]/g, '');
+  return /^\+[1-9]\d{7,14}$/.test(cleaned) ? cleaned : '';
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(password, storedHash) {
+  const [salt, expected] = String(storedHash || '').split(':');
+  if (!salt || !expected) return false;
+  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(derived, 'hex'), Buffer.from(expected, 'hex'));
+}
+
+function fallbackUserId(phone) {
+  return `fallback-${crypto.createHash('sha256').update(phone).digest('hex').slice(0, 24)}`;
+}
+
+function buildFallbackSession(user) {
+  const expiresIn = 604800;
+  const expiresAt = Math.floor(Date.now() / 1000) + expiresIn;
+  const accessToken = signFallbackToken(user, expiresIn);
+  const publicUser = { id: user.id, name: user.name, fullName: user.fullName, phone: user.phone };
+  return {
+    access_token: accessToken,
+    refresh_token: accessToken,
+    expires_in: expiresIn,
+    expires_at: expiresAt,
+    user: publicUser
+  };
+}
 function setAuthCookies(res, session) {
   const secure=process.env.NODE_ENV==='production'?' Secure':'';
   const sameSite=process.env.NODE_ENV==='production'?'None':'Lax';
@@ -49,11 +94,32 @@ async function supabaseAdminCreateUser({ phone, password, fullName }) {
 
 router.post('/register', async (req, res, next) => {
   try {
-    const { name, phone, password } = req.body || {};
-    if (!name?.trim() || !/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || password.length < 10) {
+    const { name, fullName: bodyFullName, phone, password } = req.body || {};
+    const e164Phone = formatE164(phone);
+    if (!isSupabaseConfigured()) {
+      const rawName = bodyFullName !== undefined ? bodyFullName : name;
+      const resolvedName = typeof rawName === 'string' ? rawName.trim() : '';
+      if ((rawName !== undefined && !resolvedName) || !e164Phone || typeof password !== 'string' || password.length < 10) {
+        return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 10 characters.' });
+      }
+      const finalName = resolvedName || 'ResQnet User';
+      const user = { id: fallbackUserId(e164Phone), name: finalName, fullName: finalName, phone: e164Phone };
+      fallbackUsers.set(e164Phone, { ...user, passwordHash: hashPassword(password) });
+      const session = buildFallbackSession(user);
+      setAuthCookies(res, session);
+      return res.status(201).json({
+        ok: true,
+        verificationRequired: false,
+        message: 'Account created and signed in.',
+        user: session.user,
+        session: { access_token: session.access_token, expires_at: session.expires_at, user: session.user }
+      });
+    }
+    const resolvedSupabaseName = (bodyFullName ?? name ?? '').trim();
+    if (!resolvedSupabaseName || !/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || password.length < 10) {
       return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 10 characters.' });
     }
-    const fullName = name.trim();
+    const fullName = resolvedSupabaseName;
     await supabaseAdminCreateUser({ phone, password, fullName });
     const result = await supabaseAuth('token?grant_type=password', { phone, password });
     if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
@@ -99,6 +165,31 @@ router.post('/verify-phone', async (req, res, next) => {
 router.post('/login', async (req, res, next) => {
   try {
     const { phone, password } = req.body || {};
+    if (!isSupabaseConfigured()) {
+      const e164Phone = formatE164(phone);
+      if (!e164Phone || typeof password !== 'string' || password.length < 10) {
+        return res.status(400).json({ ok: false, error: 'Enter your phone in +91XXXXXXXXXX format and a password of at least 10 characters.' });
+      }
+      const existing = fallbackUsers.get(e164Phone);
+      let user;
+      if (existing) {
+        if (!verifyPassword(password, existing.passwordHash)) {
+          return res.status(401).json({ ok: false, error: 'Invalid phone number or password.' });
+        }
+        user = { id: existing.id, name: existing.name, fullName: existing.fullName, phone: existing.phone };
+      } else {
+        user = { id: fallbackUserId(e164Phone), name: 'ResQnet User', fullName: 'ResQnet User', phone: e164Phone };
+        fallbackUsers.set(e164Phone, { ...user, passwordHash: hashPassword(password) });
+      }
+      const session = buildFallbackSession(user);
+      setAuthCookies(res, session);
+      return res.json({
+        ok: true,
+        verificationRequired: false,
+        user: session.user,
+        session: { access_token: session.access_token, expires_at: session.expires_at, user: session.user }
+      });
+    }
     if (!/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || !password) return res.status(400).json({ ok: false, error: 'Enter your phone in +91XXXXXXXXXX format and password.' });
     const result = await supabaseAuth('token?grant_type=password', { phone, password });
     if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
@@ -110,16 +201,38 @@ router.post('/login', async (req, res, next) => {
 });
 
 router.post('/refresh', async (req,res,next) => {
-  try { const refresh_token=cookie(req,'resqnet_refresh'); if(!refresh_token) return res.status(401).json({ok:false,error:'Please sign in again.'}); const result=await supabaseAuth('token?grant_type=refresh_token',{refresh_token}); setAuthCookies(res,result); res.json({ok:true}); }
+  try {
+    if (!isSupabaseConfigured()) {
+      const token = cookie(req, 'resqnet_refresh') || cookie(req, 'resqnet_access');
+      const user = verifyFallbackToken(token);
+      if (!user) {
+        clearAuthCookies(res);
+        return res.status(401).json({ ok: false, error: 'Please sign in again.' });
+      }
+      const session = buildFallbackSession(user);
+      setAuthCookies(res, session);
+      return res.json({ ok: true, session: { access_token: session.access_token, expires_at: session.expires_at, user: session.user } });
+    }
+    const refresh_token=cookie(req,'resqnet_refresh'); if(!refresh_token) return res.status(401).json({ok:false,error:'Please sign in again.'}); const result=await supabaseAuth('token?grant_type=refresh_token',{refresh_token}); setAuthCookies(res,result); res.json({ok:true});
+  }
   catch(error){ clearAuthCookies(res); next(error); }
 });
 router.post('/logout', (_req,res) => { clearAuthCookies(res); res.json({ok:true}); });
 
 router.get('/me', requireAuth, async (req, res, next) => {
   try {
+    if (!isSupabaseConfigured()) {
+      const fullName = req.user.fullName || req.user.name || req.user.user_metadata?.full_name || '';
+      return res.json({
+        ok: true,
+        authenticated: true,
+        user: { id: req.user.id, phone: req.user.phone || '', name: fullName, fullName }
+      });
+    }
     const { data, error } = await getSupabaseAdmin().from('profiles').select('full_name, phone').eq('id', req.user.id).maybeSingle();
     if (error) throw error;
     res.json({ ok: true, user: { id: req.user.id, phone: req.user.phone, name: data?.full_name || req.user.user_metadata?.full_name || '' } });
   } catch (error) { next(error); }
 });
+export { requireAuth };
 export default router;
