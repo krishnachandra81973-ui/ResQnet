@@ -262,20 +262,37 @@ const edgeEngine = new EdgeEngine({
     if ($('voice-shield-status')) {
       if (state.isArmed) {
         $('voice-shield-status').textContent = 'Silent E2EE Armed';
-        $('voice-shield-status').className = 'font-mono font-semibold text-rose-600';
+        $('voice-shield-status').className = 'font-mono font-semibold text-rose-200';
       } else if (stats.isListening) {
-        $('voice-shield-status').textContent = 'Listening (On-Device)';
-        $('voice-shield-status').className = 'font-mono font-semibold text-emerald-700';
+        $('voice-shield-status').textContent = 'Listening (Live Mic)';
+        $('voice-shield-status').className = 'font-mono font-semibold text-emerald-300';
       } else {
         $('voice-shield-status').textContent = 'Standby';
-        $('voice-shield-status').className = 'font-mono font-semibold text-rose-700';
+        $('voice-shield-status').className = 'font-mono font-semibold text-rose-200';
       }
+    }
+    if ($('btn-toggle-voice-shield')) {
+      $('btn-toggle-voice-shield').textContent = stats.isListening
+        ? 'Stop Voice Shield'
+        : 'Start Voice Shield (Live Mic)';
     }
   },
   onWakePhraseMatch: async (evt) => {
-    await triggerSilentArm('wake_phrase', evt.threatScore, [
+    const token = await triggerSilentArm('wake_phrase', evt.threatScore, [
       `wake_phrase:${evt.method}`,
     ]);
+    if (token) {
+      try {
+        await apiJson('/api/escalate', {
+          method: 'POST',
+          body: JSON.stringify({
+            token,
+            tier: 'TIER_2_ACTIVE_ESCALATION',
+            reason: `WAKE_PHRASE_TRIGGERED:${evt.method || 'voice'}`,
+          }),
+        });
+      } catch {}
+    }
   },
 });
 
@@ -721,6 +738,7 @@ function bindEvents() {
         clearTimeout(timer);
         setPermStatus(badge, 'Granted (Saved)');
         savePermission('mic', 'Granted (Saved)');
+        if (!edgeEngine.isListening) edgeEngine.start();
       }
     } catch (err) {
       if (!settled) {
@@ -816,9 +834,17 @@ function bindEvents() {
     const badge = $('config-save-status');
     badge.classList.remove('hidden');
     setTimeout(() => badge.classList.add('hidden'), 2000);
+    if (!edgeEngine.isListening) edgeEngine.start();
   });
 
   // Step 3: Voice Shield & Covert Lock Screen + WakeLock
+  $('btn-toggle-voice-shield')?.addEventListener('click', () => {
+    if (edgeEngine.isListening) {
+      edgeEngine.stop();
+    } else {
+      edgeEngine.start();
+    }
+  });
   $('btn-activate-lock')?.addEventListener('click', async () => {
     const overlay = $('covert-lock-overlay');
     overlay.classList.remove('hidden');

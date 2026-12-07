@@ -80,7 +80,7 @@ function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
 }
 
 const DEFAULT_VOICE_TWIML =
-  '<Response><Say voice="alice" language="en-IN">Emergency alert from ResQnet. Please check your message.</Say><Pause length="1"/><Hangup/></Response>';
+  '<Response><Say voice="Polly.Aditi" language="en-IN">Emergency alert from ResQnet. Please check message now.</Say><Pause length="1"/><Hangup/></Response>';
 
 export async function sendTwilioVoiceCall({ to, twiml = DEFAULT_VOICE_TWIML }) {
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
