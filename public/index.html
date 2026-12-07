@@ -88,20 +88,20 @@
       }
     }
 
-    /* High-contrast dark-rose overrides for app.js dynamic classes */
+    /* Light header tab-btn overrides for app.js dynamic classes */
     .tab-btn {
-      color: #fecdd3 !important;
+      color: #5c3556 !important;
       background: transparent !important;
     }
     .tab-btn:hover {
-      color: #fff1f2 !important;
-      background: rgba(244, 63, 94, 0.14) !important;
+      color: #1e1020 !important;
+      background: rgba(244, 63, 94, 0.08) !important;
     }
     .tab-btn[class*="from-pink-500"] {
-      background: linear-gradient(135deg, #f43f5e, #e11d48) !important;
+      background: linear-gradient(135deg, #f43f5e, #db2777) !important;
       color: #ffffff !important;
       font-weight: 700 !important;
-      box-shadow: 0 6px 18px rgba(244, 63, 94, 0.35) !important;
+      box-shadow: 0 2px 8px rgba(244, 63, 94, 0.25) !important;
     }
 
     #perm-mic-status,
@@ -167,59 +167,59 @@
 </head>
 <body class="min-h-screen flex flex-col text-[#fff1f2] antialiased selection:bg-rose-500/40 selection:text-white">
 
-  <!-- Frosted Dark-Rose Navbar -->
-  <header class="border-b border-rose-500/25 bg-[#1f0713]/90 backdrop-blur-xl sticky top-0 z-40">
+  <!-- Clean Bright Light Header -->
+  <header class="bg-white/95 backdrop-blur-md border-b border-rose-200 shadow-sm text-[#1e1020] sticky top-0 z-40">
     <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[68px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
       <!-- Left Brand -->
       <a href="#home" class="flex items-center gap-2.5 sm:gap-3 shrink-0">
-        <img src="/icons/logo.png" alt="ResQnet Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl object-cover shadow-md shadow-rose-500/25 ring-1 ring-rose-400/35 shrink-0" />
+        <img src="/icons/logo.png" alt="ResQnet Logo" class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl object-cover shadow-sm ring-1 ring-rose-200 shrink-0" />
         <div>
           <div class="flex items-center gap-2">
-            <span class="font-heading text-sm sm:text-base font-extrabold tracking-tight text-[#fff1f2] leading-none">ResQnet</span>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-rose-500/20 text-[#fecdd3] border border-rose-400/30">E2EE</span>
+            <span class="font-heading text-sm sm:text-base font-extrabold tracking-tight text-[#1e1020] leading-none">ResQnet</span>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-rose-100 text-rose-700 border border-rose-200">E2EE</span>
           </div>
-          <p class="text-[10px] sm:text-[11px] text-[#fecdd3]/75 mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
+          <p class="text-[10px] sm:text-[11px] text-rose-700/80 mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
         </div>
       </a>
 
       <!-- Center Landing Nav Links (hidden when logged in) -->
-      <nav id="landing-nav-links" class="hidden lg:flex items-center gap-6 text-xs font-semibold text-[#fecdd3]/85">
-        <a href="#home" class="hover:text-white transition">Home</a>
-        <a href="#benefits" class="hover:text-white transition">Benefits</a>
-        <a href="#how-it-works" class="hover:text-white transition">How It Works</a>
-        <a href="#use-cases" class="hover:text-white transition">Use Cases</a>
-        <a href="#faq" class="hover:text-white transition">FAQ</a>
+      <nav id="landing-nav-links" class="hidden lg:flex items-center gap-6 text-xs font-semibold text-[#5c3556]">
+        <a href="#home" class="hover:text-[#e11d48] transition">Home</a>
+        <a href="#benefits" class="hover:text-[#e11d48] transition">Benefits</a>
+        <a href="#how-it-works" class="hover:text-[#e11d48] transition">How It Works</a>
+        <a href="#use-cases" class="hover:text-[#e11d48] transition">Use Cases</a>
+        <a href="#faq" class="hover:text-[#e11d48] transition">FAQ</a>
       </nav>
 
       <!-- 2 Clean App Tabs (visible only after login, toggled by app.js) -->
-      <nav id="main-nav" class="hidden order-3 sm:order-2 w-full sm:w-auto flex items-center bg-[#360e22]/85 p-1 rounded-2xl border border-rose-500/25" aria-label="Views">
-        <button data-tab="setup" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+      <nav id="main-nav" class="hidden order-3 sm:order-2 w-full sm:w-auto flex items-center bg-rose-50 p-1 rounded-2xl border border-rose-200" aria-label="Views">
+        <button data-tab="setup" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-[#5c3556] hover:text-[#1e1020]">
           1. Guardian Setup
         </button>
-        <button data-tab="live" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap">
+        <button data-tab="live" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-[#5c3556] hover:text-[#1e1020]">
           2. Live Alert &amp; Google Map
         </button>
       </nav>
 
       <!-- Right Actions: Install App, Log In, Sign Up, User Pill, Logout -->
       <div class="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2">
-        <button id="btn-install-app" type="button" class="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#360e22] hover:bg-rose-900/60 border border-rose-400/30 text-[#fecdd3] text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
-          <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <button id="btn-install-app" type="button" class="min-h-[38px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[#1e1020] text-xs font-semibold transition-all flex items-center gap-1.5 whitespace-nowrap">
+          <svg class="w-3.5 h-3.5 shrink-0 text-rose-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
           </svg>
           <span class="hidden sm:inline">Install App</span>
           <span class="sm:hidden">Install</span>
         </button>
 
-        <button type="button" data-open-auth="login" class="landing-auth-btn min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-rose-400/30 text-[#fff1f2] text-xs font-semibold transition-all whitespace-nowrap">
+        <button id="nav-btn-login" type="button" data-open-auth="login" class="landing-auth-btn min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[#1e1020] text-xs font-semibold transition-all whitespace-nowrap">
           Log In
         </button>
-        <button type="button" data-open-auth="register" class="landing-auth-btn min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#f43f5e] to-[#e11d48] hover:brightness-110 text-white text-xs font-bold transition-all shadow-md shadow-rose-500/30 whitespace-nowrap">
+        <button id="nav-btn-signup" type="button" data-open-auth="register" class="landing-auth-btn min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 hover:brightness-110 text-white text-xs font-bold transition-all shadow-sm whitespace-nowrap">
           Sign Up
         </button>
 
-        <span id="header-user-pill" class="hidden px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-500/20 text-[#fecdd3] border border-rose-400/30 whitespace-nowrap"></span>
-        <button id="btn-logout" type="button" class="hidden min-h-[38px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 border border-rose-400/30 text-[#fff1f2] text-xs font-semibold transition-all whitespace-nowrap">
+        <span id="header-user-pill" class="hidden px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-[#1e1020] border border-rose-200 whitespace-nowrap"></span>
+        <button id="btn-logout" type="button" class="hidden min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[#1e1020] text-xs font-semibold transition-all whitespace-nowrap">
           Logout
         </button>
       </div>
@@ -306,7 +306,7 @@
           <div>
             <div class="flex items-center justify-center sm:justify-start gap-2">
               <h3 class="text-base font-extrabold text-[#fff1f2]">Official ResQnet App &amp; Android Service</h3>
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-rose-500/20 text-[#fecdd3] border border-rose-400/35">v27</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-rose-500/20 text-[#fecdd3] border border-rose-400/35">v28</span>
             </div>
             <p class="text-xs text-[#fecdd3]/80 mt-1">Install as a standalone PWA on any device or download the native Android APK for locked-screen voice wake &amp; SMS.</p>
           </div>
@@ -315,7 +315,7 @@
           <button type="button" onclick="document.getElementById('btn-install-app').click()" class="min-h-[42px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-rose-400/30 text-[#fff1f2] text-xs font-bold transition">
             Install Web App
           </button>
-          <a href="https://github.com/krishnachandra81973-ui/ResQnet/releases/latest/download/ResQnet.apk" target="_blank" rel="noopener noreferrer" class="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#f43f5e] to-[#e11d48] hover:brightness-110 text-white text-xs font-bold shadow-md shadow-rose-500/30 flex items-center gap-1.5 transition">
+          <a href="/downloads/ResQnet.apk" download="ResQnet.apk" class="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#f43f5e] to-[#e11d48] hover:brightness-110 text-white text-xs font-bold shadow-md shadow-rose-500/30 flex items-center gap-1.5 transition">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
             </svg>
@@ -576,7 +576,7 @@
           <ul class="space-y-1.5">
             <li><button type="button" data-open-auth="register" class="text-rose-100/85 hover:text-white transition font-semibold">Create Free Account</button></li>
             <li><button type="button" data-open-auth="login" class="text-rose-100/85 hover:text-white transition font-semibold">Sign In</button></li>
-            <li><a href="https://github.com/krishnachandra81973-ui/ResQnet/releases/latest/download/ResQnet.apk" target="_blank" rel="noopener noreferrer" class="text-rose-100/85 hover:text-white transition">Download ResQnet.apk</a></li>
+            <li><a href="/downloads/ResQnet.apk" download="ResQnet.apk" class="text-rose-100/85 hover:text-white transition">Download ResQnet.apk</a></li>
           </ul>
         </div>
       </footer>
@@ -748,12 +748,7 @@
           </div>
 
           <div class="space-y-2.5">
-            <button id="btn-activate-lock" type="button" class="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-gradient-to-r from-[#f43f5e] to-[#e11d48] hover:brightness-110 text-white text-sm font-extrabold transition-all shadow-xl shadow-rose-500/35 flex items-center justify-center gap-2">
-              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-              </svg>
-              Activate Voice Shield &amp; Lock Screen
-            </button>
+            <button id="btn-activate-lock" type="button" class="hidden" aria-hidden="true"></button>
 
             <button id="btn-test-voice" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-rose-400/30 text-[#fecdd3] text-xs font-semibold transition-all">
               Test Voice Phrase (Send "help me now" + GPS)
@@ -925,11 +920,11 @@
           Install the compiled <strong class="text-white">ResQnet.apk</strong> built by GitHub Actions (includes <code class="text-[#fda4af] font-mono">SEND_SMS</code> + locked-screen voice service), or download the Android Studio source zip.
         </p>
         <div class="flex flex-col gap-2">
-          <a href="https://github.com/krishnachandra81973-ui/ResQnet/releases/latest/download/ResQnet.apk" target="_blank" rel="noopener noreferrer" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-[#f43f5e] to-[#e11d48] hover:brightness-110 text-white text-xs font-semibold transition-all shadow-md shadow-rose-500/25 flex items-center justify-center gap-2">
+          <a href="/downloads/ResQnet.apk" download="ResQnet.apk" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-[#f43f5e] to-[#e11d48] hover:brightness-110 text-white text-xs font-semibold transition-all shadow-md shadow-rose-500/25 flex items-center justify-center gap-2">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
             </svg>
-            Download ResQnet.apk (GitHub Release)
+            Download ResQnet.apk
           </a>
           <a href="/downloads/resqnet-android.zip" download="resqnet-android.zip" class="w-full min-h-[40px] py-2 px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-rose-400/30 text-[#fecdd3] text-xs font-semibold transition-all flex items-center justify-center gap-2">
             Download Android Source Code (.zip)
