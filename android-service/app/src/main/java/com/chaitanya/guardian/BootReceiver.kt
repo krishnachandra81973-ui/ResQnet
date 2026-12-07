@@ -25,8 +25,12 @@ class BootReceiver : BroadcastReceiver() {
             )
             val enabled = prefs.getBoolean(ResQnetWakeService.KEY_SERVICE_ENABLED, true)
             if (enabled) {
-                val serviceIntent = Intent(context, ResQnetWakeService::class.java)
-                ContextCompat.startForegroundService(context, serviceIntent)
+                try {
+                    val serviceIntent = Intent(context, ResQnetWakeService::class.java)
+                    ContextCompat.startForegroundService(context, serviceIntent)
+                } catch (_: Exception) {
+                    // Android 14/15 may block microphone FGS start from BOOT_COMPLETED
+                }
             }
         }
     }
