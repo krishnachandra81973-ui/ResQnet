@@ -57,7 +57,9 @@ function getDeliveryMode(channel) {
     if (isMetaWhatsAppConfigured()) return 'live_meta_whatsapp';
     if (isTwilioWhatsAppConfigured()) return 'live_twilio_whatsapp';
   }
-  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) return 'live_twilio_sms';
+  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) {
+    return channel === 'voice_call' ? 'live_twilio_voice' : 'live_twilio_sms';
+  }
   return 'simulated_dispatch';
 }
 
@@ -77,12 +79,42 @@ function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
   };
 }
 
+const DEFAULT_VOICE_TWIML =
+  '<Response><Say voice="alice" language="en-IN">Emergency alert from ResQnet. Please check your message.</Say><Pause length="1"/><Hangup/></Response>';
+
+export async function sendTwilioVoiceCall({ to, twiml = DEFAULT_VOICE_TWIML }) {
+  const accountSid = process.env.TWILIO_ACCOUNT_SID;
+  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const fromNumber = process.env.TWILIO_FROM_NUMBER;
+  if (!accountSid || !authToken || !fromNumber) {
+    return { ok: false, status: 0, sid: null, skipped: true };
+  }
+  const auth = Buffer.from(`${accountSid}:${authToken}`).toString('base64');
+  const form = new URLSearchParams({
+    To: to,
+    From: fromNumber,
+    Twiml: twiml
+  });
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${auth}`,
+      'Content-Type': 'application/x-www-form-urlencoded'
+    },
+    body: form.toString()
+  });
+  const result = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, sid: result.sid || null };
+}
+
 /**
- * Actually sends WhatsApp messages via Twilio WhatsApp Sandbox/API or Meta Cloud API
+ * Actually sends WhatsApp messages, SMS, and Voice Calls via Twilio API or Meta Cloud API
  * when credentials are present in environment variables.
  */
 export async function deliverExternalNotifications(logs = []) {
-  const outbound = (logs || []).filter((l) => l.channel === 'whatsapp' || l.channel === 'sms');
+  const outbound = (logs || []).filter(
+    (l) => l.channel === 'whatsapp' || l.channel === 'sms' || l.channel === 'voice_call'
+  );
   if (!outbound.length) return;
   const useMeta = isMetaWhatsAppConfigured();
   const useTwilioWhatsApp = isTwilioWhatsAppConfigured();
@@ -95,7 +127,16 @@ export async function deliverExternalNotifications(logs = []) {
       if (!toE164) { entry.status = 'FAILED_INVALID_RECIPIENT'; return; }
 
       try {
-        if (entry.channel === 'sms' && useTwilioSms) {
+        if (entry.channel === 'voice_call' && useTwilioSms) {
+          const { ok, status, sid } = await sendTwilioVoiceCall({
+            to: toE164,
+            twiml: DEFAULT_VOICE_TWIML
+          });
+          entry.status = ok ? 'SENT_VOICE_CALL_TWILIO' : `TWILIO_HTTP_${status}`;
+          entry.providerMessageId = sid || null;
+        } else if (entry.channel === 'voice_call') {
+          entry.status = 'NOT_CONFIGURED_VOICE_CALL';
+        } else if (entry.channel === 'sms' && useTwilioSms) {
           const sid = process.env.TWILIO_ACCOUNT_SID;
           const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
           const form = new URLSearchParams({ From: process.env.TWILIO_FROM_NUMBER, To: toE164, Body: bodyText });
@@ -165,12 +206,32 @@ export function dispatchForTier(session, config, tier, context = {}) {
     ? `help me now — Live Location: ${liveLocationUrl}`
     : `help me now — Live encrypted feed: ${dashboardUrl}`;
 
+  const emitVoiceCallLog = (contact) => {
+    if (!contact.phone) return;
+    logs.push(
+      createLogEntry({
+        token: session.token,
+        tier,
+        channel: 'voice_call',
+        recipient: contact.phone,
+        reason,
+        payload: {
+          to: contact.phone,
+          contactName: contact.name,
+          voiceMessage: 'Emergency alert from ResQnet. Please check your message.',
+          hangupAfterSay: true
+        }
+      })
+    );
+  };
+
   if (tier === 'TIER_1_SILENT_WATCH') {
     const targets = [...circle1, ...circle2];
     for (const contact of targets) {
       const alertText = `${helpNowMessage} (ResQnet emergency session ${session.token.slice(0, 8)} via ${session.source})`;
       if (contact.phone && contact.smsEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'sms',recipient:contact.phone,reason,payload:{to:contact.phone,contactName:contact.name,body:alertText,liveLocationUrl} }));
       if (contact.whatsapp && contact.whatsappEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'whatsapp',recipient:contact.whatsapp,reason,payload:{to:contact.whatsapp,contactName:contact.name,message:alertText,liveLocationUrl} }));
+      emitVoiceCallLog(contact);
     }
   } else if (tier === 'TIER_2_ACTIVE_ESCALATION') {
     const targets = [...circle1, ...circle2];
@@ -228,10 +289,12 @@ export function dispatchForTier(session, config, tier, context = {}) {
           })
         );
       }
+      emitVoiceCallLog(contact);
     }
   } else if (tier === 'TIER_3_CRITICAL') {
     const targets = [...circle1, ...circle2];
     for (const contact of targets) {
+      emitVoiceCallLog(contact);
       if (!contact.phone || !contact.smsEnabled) continue;
       logs.push(
         createLogEntry({

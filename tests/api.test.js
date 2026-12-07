@@ -100,6 +100,15 @@ describe('ResQnet Backend API Lifecycle', () => {
       ),
       'Expected Tier 1 Ghost Dispatch message to include "help me now" and Google Maps live location link'
     );
+    assert.ok(
+      initialLogs.data.dispatches.some(
+        (d) =>
+          d.channel === 'voice_call' &&
+          d.payload?.voiceMessage === 'Emergency alert from ResQnet. Please check your message.' &&
+          d.payload?.hangupAfterSay === true
+      ),
+      'Expected Tier 1 Ghost Dispatch to emit voice_call log entry with hangupAfterSay: true'
+    );
 
     // 2. Connect SSE and verify snapshot + stream event
     const abortController = new AbortController();
