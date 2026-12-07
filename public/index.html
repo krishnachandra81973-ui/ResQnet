@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#3b1227" />
+  <meta name="theme-color" content="#7a284c" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
@@ -28,10 +28,10 @@
   </script>
   <style>
     body {
-      background: radial-gradient(circle at 12% 10%, rgba(244, 114, 182, 0.22), transparent 40%),
-                  radial-gradient(circle at 88% 18%, rgba(219, 39, 119, 0.20), transparent 42%),
-                  radial-gradient(circle at 50% 90%, rgba(157, 23, 77, 0.25), transparent 48%),
-                  linear-gradient(160deg, #3b1227 0%, #521836 50%, #2a0c1c 100%);
+      background: radial-gradient(circle at 12% 10%, rgba(244, 114, 182, 0.25), transparent 40%),
+                  radial-gradient(circle at 88% 18%, rgba(251, 113, 133, 0.22), transparent 42%),
+                  radial-gradient(circle at 50% 90%, rgba(219, 39, 119, 0.20), transparent 48%),
+                  linear-gradient(160deg, #7a284c 0%, #9e3b66 50%, #68203f 100%);
       background-attachment: fixed;
       color: #fdf2f8;
       font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
@@ -206,7 +206,7 @@
             </div>
           </div>
 
-          <div id="hero-3d-card" class="preserve-3d glass-card rounded-3xl p-5 space-y-4">
+          <div id="hero-3d-card" class="glass-card rounded-3xl p-5 space-y-4 transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-pink-500/25">
             <div class="rounded-2xl bg-gradient-to-br from-pink-500 via-rose-500 to-fuchsia-600 p-4 text-white shadow-xl shadow-pink-500/25 space-y-2.5">
               <div class="flex items-center justify-between">
                 <p class="text-[11px] uppercase tracking-wider text-pink-100 font-semibold">Secret Wake-Phrase</p>
@@ -278,26 +278,100 @@
         </div>
       </div>
 
-      <!-- Why ResQnet: Privacy & Native APK -->
-      <div class="glass-card rounded-3xl p-6 sm:p-8 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-        <div class="space-y-3">
-          <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-pink-500/20 text-pink-200 border border-pink-400/30">PRIVACY &amp; NATIVE APK</span>
-          <h3 class="text-xl sm:text-2xl font-extrabold text-white">Web PWA vs <span class="text-pink-300">ResQnet.apk</span></h3>
-          <p class="text-xs sm:text-sm text-pink-100/85 leading-relaxed">
-            The Web PWA gives you instant zero-install access in any browser. For full <strong class="text-white">screen-off background listening</strong> and direct SIM <code class="px-1.5 py-0.5 rounded bg-white/10 text-pink-200 font-mono text-[11px]">SEND_SMS</code> even without mobile data, install <strong class="text-white">ResQnet.apk</strong> on Android.
-          </p>
+      <!-- Who ResQnet Is For -->
+      <div class="space-y-5">
+        <div class="text-center space-y-1">
+          <p class="text-xs font-bold uppercase tracking-widest text-pink-200">Who ResQnet Is For</p>
+          <h3 class="text-2xl sm:text-3xl font-extrabold text-white">Designed for Everyday Peace of Mind</h3>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="glass-sub rounded-2xl p-4 space-y-1.5">
-            <p class="text-xs font-bold text-pink-200">Web PWA</p>
-            <p class="text-[11px] text-pink-100/80 leading-relaxed">Instant browser setup, encrypted cloud relay, live Google Map tracking.</p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
+            <div class="w-10 h-10 rounded-2xl bg-pink-500/25 text-pink-100 border border-pink-300/30 flex items-center justify-center font-bold">01</div>
+            <h4 class="text-sm font-bold text-white">Solo Travelers &amp; Commuters</h4>
+            <p class="text-xs text-pink-100/85 leading-relaxed">Stay protected in cabs, trains, or late-night walks with a silent voice trigger from your pocket.</p>
           </div>
-          <div class="glass-sub rounded-2xl p-4 space-y-1.5">
-            <p class="text-xs font-bold text-emerald-300">ResQnet.apk (Android)</p>
-            <p class="text-[11px] text-pink-100/80 leading-relaxed">Screen-off background service + native <code class="font-mono">SEND_SMS</code> + zero-trace lock.</p>
+          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
+            <div class="w-10 h-10 rounded-2xl bg-rose-500/25 text-rose-100 border border-rose-300/30 flex items-center justify-center font-bold">02</div>
+            <h4 class="text-sm font-bold text-white">Students &amp; Hostel / PG</h4>
+            <p class="text-xs text-pink-100/85 leading-relaxed">Instant backup for campus commutes and solo living without needing to unlock your phone.</p>
+          </div>
+          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
+            <div class="w-10 h-10 rounded-2xl bg-fuchsia-500/25 text-fuchsia-100 border border-fuchsia-300/30 flex items-center justify-center font-bold">03</div>
+            <h4 class="text-sm font-bold text-white">Night-Shift Professionals</h4>
+            <p class="text-xs text-pink-100/85 leading-relaxed">Discreetly alert your trusted circle during late-hour shifts with zero screen popups.</p>
+          </div>
+          <div class="glass-card rounded-3xl p-5 space-y-2.5 transition-transform duration-300 hover:-translate-y-1">
+            <div class="w-10 h-10 rounded-2xl bg-pink-500/25 text-pink-100 border border-pink-300/30 flex items-center justify-center font-bold">04</div>
+            <h4 class="text-sm font-bold text-white">Families &amp; Elderly</h4>
+            <p class="text-xs text-pink-100/85 leading-relaxed">Simple, hands-free voice SOS that shares live GPS coordinates with loved ones in seconds.</p>
           </div>
         </div>
       </div>
+
+      <!-- Interactive FAQ Accordion -->
+      <div class="space-y-5 max-w-3xl mx-auto">
+        <div class="text-center space-y-1">
+          <p class="text-xs font-bold uppercase tracking-widest text-pink-200">FAQ</p>
+          <h3 class="text-2xl sm:text-3xl font-extrabold text-white">Frequently Asked Questions</h3>
+        </div>
+
+        <div class="space-y-3">
+          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+              <span>Does it record audio?</span>
+              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+            </summary>
+            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+              No. ResQnet processes audio strictly in volatile on-device RAM. Zero bytes of audio are recorded, stored, or uploaded to any server.
+            </p>
+          </details>
+
+          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+              <span>What happens when screen is locked?</span>
+              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+            </summary>
+            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+              Your locked screen stays 100% unchanged — zero popups, zero vibrations, and zero visible alerts — while your secret wake-phrase triggers silent GPS dispatch.
+            </p>
+          </details>
+
+          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+              <span>How does GPS work?</span>
+              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+            </summary>
+            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+              When your secret phrase is detected, ResQnet grabs your exact coordinates, encrypts them with AES-256, and sends a clickable Google Maps link with "help me now" to your trusted circle.
+            </p>
+          </details>
+
+          <details class="glass-card rounded-2xl p-4 sm:p-5 group">
+            <summary class="flex items-center justify-between cursor-pointer list-none text-sm font-bold text-white">
+              <span>Is it free?</span>
+              <span class="text-pink-300 group-open:rotate-45 transition-transform text-lg leading-none">+</span>
+            </summary>
+            <p class="text-xs text-pink-100/85 leading-relaxed mt-3 pt-3 border-t border-pink-400/20">
+              Yes! Creating your ResQnet account, setting your secret wake-phrase, and protecting your trusted circle is completely free.
+            </p>
+          </details>
+        </div>
+      </div>
+
+      <!-- Clean Footer -->
+      <footer class="glass-card rounded-3xl p-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+        <div class="space-y-1">
+          <div class="flex items-center justify-center sm:justify-start gap-2">
+            <span class="text-sm font-extrabold text-white">ResQnet</span>
+            <span class="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/30">Zero-Trace Privacy</span>
+          </div>
+          <p class="text-xs text-pink-100/80">Silent voice-activated digital guardian with 0 bytes uploaded and AES-256 encrypted GPS.</p>
+        </div>
+        <a href="#account-form" class="px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-400 hover:to-rose-500 text-white text-xs font-bold transition-all shadow-md shadow-pink-500/25 whitespace-nowrap">
+          Get Started Free
+        </a>
+      </footer>
     </section>
 
     <!-- ==================== TAB 1: GUARDIAN SETUP ==================== -->
