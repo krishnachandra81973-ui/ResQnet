@@ -156,7 +156,8 @@ export function dispatchForTier(session, config, tier, context = {}) {
   const circle1 = normalizeContactList(config?.contacts?.circle1);
   const circle2 = normalizeContactList(config?.contacts?.circle2);
   const securityWebhook = config?.contacts?.securityWebhook || '';
-  const dashboardUrl = `/#guardian?token=${session.token}`;
+  const baseUrl = String(config?.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const dashboardUrl = `${baseUrl}/#guardian?token=${encodeURIComponent(session.token)}`;
   const loc = context.location || session.location || null;
   const hasLoc = loc && Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng));
   const liveLocationUrl = hasLoc ? `https://www.google.com/maps?q=${Number(loc.lat)},${Number(loc.lng)}` : null;

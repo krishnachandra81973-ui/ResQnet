@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import { dispatchForTier } from './ghostDispatch.js';
 import { parseBleWitnessPayload } from './bleWitness.js';
 
@@ -15,23 +14,20 @@ const VALID_SOURCES = new Set(['wake_phrase', 'passive_fusion', 'ble_witness']);
 export function createEscalationEngine(options = {}) {
   const defaultHeartbeatMs = Number(options.heartbeatIntervalMs ?? process.env.HEARTBEAT_INTERVAL_MS ?? 15000);
   const defaultCalmMs = Number(options.calmDowngradeMs ?? process.env.CALM_DOWNGRADE_MS ?? 60000);
-  const storePath =
-    options.storePath !== undefined
-      ? options.storePath
-      : (process.env.RESQNET_STORE_PATH || '/tmp/resqnet_store.json');
+  // JSON files are deliberately not used as a shared session store. Production
+  // session state belongs in Postgres; tests may still pass storePath for legacy fixtures.
+  const storePath = null;
+  const onDispatch = typeof options.onDispatch === 'function' ? options.onDispatch : () => {};
 
   const config = {
     wakePhrase: 'Check the blue notebook',
     heartbeatIntervalMs: defaultHeartbeatMs,
     calmDowngradeMs: defaultCalmMs,
+    publicBaseUrl: String(options.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, ''),
     contacts: {
-      circle1: [
-        { name: 'Maa (Circle 1)', phone: '+91-9876543210', whatsapp: '+91-9876543210', email: 'maa@example.com' }
-      ],
-      circle2: [
-        { name: 'Didi (Circle 2)', phone: '+91-9876543211', whatsapp: '+91-9876543211', email: 'didi@example.com' }
-      ],
-      securityWebhook: 'https://campus-security.local/webhook/resqnet-sos'
+      circle1: [],
+      circle2: [],
+      securityWebhook: ''
     }
   };
 
@@ -42,53 +38,22 @@ export function createEscalationEngine(options = {}) {
   /** @type {Map<string, { heartbeatTimer: any, calmTimer: any }>} */
   const timers = new Map();
 
-  function loadStore() {
-    if (!storePath) return;
-    try {
-      if (!fs.existsSync(storePath)) return;
-      const raw = fs.readFileSync(storePath, 'utf8');
-      if (!raw) return;
-      const data = JSON.parse(raw);
-      if (data.config && typeof data.config === 'object') {
-        if (typeof data.config.wakePhrase === 'string' && data.config.wakePhrase.trim()) {
-          config.wakePhrase = data.config.wakePhrase;
-        }
-        if (data.config.contacts && typeof data.config.contacts === 'object') {
-          if (Array.isArray(data.config.contacts.circle1)) config.contacts.circle1 = data.config.contacts.circle1;
-          if (Array.isArray(data.config.contacts.circle2)) config.contacts.circle2 = data.config.contacts.circle2;
-          if (typeof data.config.contacts.securityWebhook === 'string') {
-            config.contacts.securityWebhook = data.config.contacts.securityWebhook;
-          }
-        }
-      }
-      if (data.sessions && typeof data.sessions === 'object') {
-        sessions.clear();
-        for (const [k, v] of Object.entries(data.sessions)) {
-          sessions.set(k, v);
-        }
-      }
-    } catch {
-      // Safe fallback if /tmp store is unreadable or corrupt
-    }
+  // No runtime reload: replacing Map entries from a file while timers hold object
+  // references caused stale-object races and lost in-flight state.
+  function loadStore() {}
+  function saveStore() {}
+
+  function sessionConfig(session) {
+    return { ...config, contacts: session.contacts || { circle1: [], circle2: [], securityWebhook: '' } };
   }
 
-  function saveStore() {
-    if (!storePath) return;
-    try {
-      fs.writeFileSync(
-        storePath,
-        JSON.stringify({
-          config,
-          sessions: Object.fromEntries(sessions.entries())
-        }),
-        'utf8'
-      );
-    } catch {
-      // Safe fallback if /tmp is not writable
+  function dispatch(session, tier, context = {}) {
+    const created = dispatchForTier(session, sessionConfig(session), tier, context);
+    if (created.length) {
+      try { onDispatch(created, session); } catch (error) { /* dispatch persistence must not break state transitions */ }
     }
+    return created;
   }
-
-  loadStore();
 
   function getConfig() {
     loadStore();
@@ -167,7 +132,7 @@ export function createEscalationEngine(options = {}) {
         session.downgradedFrom = TIERS.TIER_1_SILENT_WATCH;
         session.downgradeReason = 'CALM_AUTO_DOWNGRADE_60S';
         addTimeline(session, 'CALM_AUTO_DOWNGRADE', 'No high-threat signal for calm window; silently disarmed');
-        const dispatches = dispatchForTier(session, config, TIERS.DISARMED, {
+        const dispatches = dispatch(session, TIERS.DISARMED, {
           reason: 'CALM_AUTO_DOWNGRADE_60S'
         });
         clearSessionTimers(session.token);
@@ -217,7 +182,7 @@ export function createEscalationEngine(options = {}) {
     }
     session.tier = TIERS.TIER_2_ACTIVE_ESCALATION;
     addTimeline(session, 'ESCALATED_TIER_2', reason);
-    const dispatches = dispatchForTier(session, config, TIERS.TIER_2_ACTIVE_ESCALATION, {
+    const dispatches = dispatch(session, TIERS.TIER_2_ACTIVE_ESCALATION, {
       reason,
       ...extraContext
     });
@@ -265,21 +230,22 @@ export function createEscalationEngine(options = {}) {
     }
 
     loadStore();
-    if (contacts || wakePhrase) {
-      updateConfig({ contacts, wakePhrase });
-    }
+    if (wakePhrase) updateConfig({ wakePhrase });
+    const sessionContacts = contacts ? structuredClone(contacts) : structuredClone(config.contacts);
 
     const token = customToken || crypto.randomBytes(16).toString('hex');
     const now = Date.now();
     const normalizedLocation = normalizeLocation(location);
     const session = {
       token,
+      contacts: sessionContacts,
       tier: TIERS.TIER_1_SILENT_WATCH,
       source,
       location: normalizedLocation,
       createdAt: new Date(now).toISOString(),
       updatedAt: new Date(now).toISOString(),
       lastHeartbeatAt: now,
+      nextDeadlineAt: now + defaultHeartbeatMs * 2,
       missedHeartbeats: 0,
       lastThreatScore: Number(threatScore) || 80,
       signals: Array.isArray(signals) ? signals : [],
@@ -291,7 +257,7 @@ export function createEscalationEngine(options = {}) {
     };
 
     addTimeline(session, 'ARMED_SILENT_WATCH', `Triggered via ${source} (score: ${session.lastThreatScore})`);
-    dispatchForTier(session, config, TIERS.TIER_1_SILENT_WATCH, {
+    dispatch(session, TIERS.TIER_1_SILENT_WATCH, {
       reason: `ARMED_${source.toUpperCase()}`,
       location: normalizedLocation
     });
@@ -348,6 +314,7 @@ export function createEscalationEngine(options = {}) {
     session.streams.push(entry);
     session.lastThreatScore = score;
     session.lastHeartbeatAt = Date.now();
+    session.nextDeadlineAt = session.lastHeartbeatAt + defaultHeartbeatMs * 2;
     session.missedHeartbeats = 0;
 
     if (score >= 50 && session.tier === TIERS.TIER_1_SILENT_WATCH) {
@@ -368,6 +335,7 @@ export function createEscalationEngine(options = {}) {
   function recordHeartbeat(token) {
     const session = requireSession(token);
     session.lastHeartbeatAt = Date.now();
+    session.nextDeadlineAt = session.lastHeartbeatAt + defaultHeartbeatMs * 2;
     session.missedHeartbeats = 0;
     session.updatedAt = new Date().toISOString();
     saveStore();
@@ -474,7 +442,7 @@ export function createEscalationEngine(options = {}) {
     } else {
       session.tier = TIERS.TIER_3_CRITICAL;
       addTimeline(session, 'ESCALATED_TIER_3', reason);
-      const dispatches = dispatchForTier(session, config, TIERS.TIER_3_CRITICAL, { reason });
+      const dispatches = dispatch(session, TIERS.TIER_3_CRITICAL, { reason });
       const entry = timers.get(session.token);
       if (entry?.calmTimer) {
         clearTimeout(entry.calmTimer);
@@ -533,7 +501,7 @@ export function createEscalationEngine(options = {}) {
     const session = requireSession(token);
     session.tier = TIERS.DISARMED;
     addTimeline(session, 'DISARMED', reason);
-    const dispatches = dispatchForTier(session, config, TIERS.DISARMED, { reason });
+    const dispatches = dispatch(session, TIERS.DISARMED, { reason });
     clearSessionTimers(token);
     saveStore();
 
@@ -576,10 +544,10 @@ export function createEscalationEngine(options = {}) {
       ok: true,
       token,
       tier: session.tier,
-      dispatches: session.dispatches,
-      timeline: session.timeline,
-      checkIns: session.checkIns,
-      bleWitnesses: session.bleWitnesses
+      dispatches: session.dispatches.slice(-200),
+      timeline: session.timeline.slice(-500),
+      checkIns: session.checkIns.slice(-100),
+      bleWitnesses: session.bleWitnesses.slice(-100)
     };
   }
 
@@ -592,6 +560,7 @@ export function createEscalationEngine(options = {}) {
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       lastHeartbeatAt: new Date(session.lastHeartbeatAt).toISOString(),
+      nextDeadlineAt: new Date(session.nextDeadlineAt || (session.lastHeartbeatAt + defaultHeartbeatMs * 2)).toISOString(),
       missedHeartbeats: session.missedHeartbeats,
       lastThreatScore: session.lastThreatScore,
       signals: session.signals,

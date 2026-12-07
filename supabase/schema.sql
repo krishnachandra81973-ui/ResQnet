@@ -73,3 +73,62 @@ create table if not exists public.sse_tickets (
 );
 alter table public.sse_tickets enable row level security;
 revoke all on public.sse_tickets from anon, authenticated;
+
+-- Durable heartbeat deadlines: server restarts and multiple API instances must not
+-- reset the escalation clock. Existing sessions get a conservative two-interval deadline.
+alter table public.sos_sessions
+  add column if not exists last_heartbeat_at timestamptz not null default now(),
+  add column if not exists next_deadline_at timestamptz not null default (now() + interval '30 seconds');
+create index if not exists sos_sessions_deadline_idx
+  on public.sos_sessions(next_deadline_at) where status = 'ACTIVE' and tier = 'TIER_1_SILENT_WATCH';
+
+-- Transactional contact replacement: callers cannot leave an account with an empty
+-- contact list if the insert half of an update fails.
+create or replace function public.replace_emergency_contacts(p_user_id uuid, p_contacts jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is not null and auth.uid() <> p_user_id then
+    raise exception 'not authorized' using errcode = '42501';
+  end if;
+  delete from public.emergency_contacts where user_id = p_user_id;
+  insert into public.emergency_contacts(user_id,name,phone,whatsapp_enabled,sms_enabled,circle)
+  select p_user_id,
+         left(coalesce(x->>'name','Emergency contact'),80),
+         x->>'phone',
+         coalesce((x->>'whatsapp_enabled')::boolean,true),
+         coalesce((x->>'sms_enabled')::boolean,true),
+         (x->>'circle')::smallint
+  from jsonb_array_elements(coalesce(p_contacts,'[]'::jsonb)) x
+  where x ? 'phone';
+end; $$;
+revoke all on function public.replace_emergency_contacts(uuid,jsonb) from public, anon;
+grant execute on function public.replace_emergency_contacts(uuid,jsonb) to authenticated, service_role;
+
+-- Durable notification outbox. dispatch_key is the idempotency key supplied by the
+-- application; provider callbacks update the same row rather than creating new attempts.
+create table if not exists public.notification_outbox (
+  id uuid primary key default gen_random_uuid(),
+  dispatch_key text not null unique,
+  session_id uuid not null references public.sos_sessions(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  tier text not null,
+  channel text not null check (channel in ('sms','whatsapp','email','webhook')),
+  recipient text not null,
+  payload jsonb not null,
+  status text not null default 'PENDING' check (status in ('PENDING','PROCESSING','SENT','DELIVERED','FAILED')),
+  attempts integer not null default 0,
+  next_attempt_at timestamptz not null default now(),
+  provider_message_id text,
+  provider_status text,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  delivered_at timestamptz
+);
+create index if not exists notification_outbox_pending_idx
+  on public.notification_outbox(next_attempt_at) where status in ('PENDING','FAILED');
+create index if not exists notification_outbox_session_idx
+  on public.notification_outbox(session_id, created_at desc);
+alter table public.notification_outbox enable row level security;
+drop policy if exists outbox_select_own on public.notification_outbox;
+create policy outbox_select_own on public.notification_outbox for select using (auth.uid() = user_id);

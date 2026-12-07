@@ -39,6 +39,18 @@ class SupabaseRestClient {
     const data=await response.json().catch(()=>({})); return response.ok?{data:{user:data},error:null}:{data:{user:null},error:data};
   }}; }
   from(table) { return new RestQuery(this,table); }
+  async rpc(fn,args={}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(`${this.url}/rest/v1/rpc/${encodeURIComponent(fn)}`, {
+        method:'POST', headers:{apikey:this.key,Authorization:`Bearer ${this.key}`,'Content-Type':'application/json'},
+        body:JSON.stringify(args), signal:controller.signal
+      });
+      const raw=await response.text(); let data=null; try { data=raw?JSON.parse(raw):null; } catch { data=raw; }
+      return response.ok?{data,error:null}:{data:null,error:{message:data?.message||data?.error||`Supabase RPC error ${response.status}`,status:response.status}};
+    } finally { clearTimeout(timeout); }
+  }
 }
 let admin;
 export function getSupabaseAdmin() {

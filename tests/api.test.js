@@ -2,9 +2,6 @@ process.env.NODE_ENV = 'test';
 process.env.ALLOW_INSECURE_TEST_AUTH = 'true';
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { createApp } from '../server/index.js';
 
 async function startTestServer(options = {}) {
@@ -52,7 +49,7 @@ describe('ResQnet Backend API Lifecycle', () => {
     assert.equal(initial.data.config.wakePhrase, 'Check the blue notebook');
     assert.ok(Array.isArray(initial.data.config.contacts.circle1));
     assert.ok(Array.isArray(initial.data.config.contacts.circle2));
-    assert.ok(initial.data.config.contacts.securityWebhook);
+    assert.equal(typeof initial.data.config.contacts.securityWebhook, 'string');
 
     const updated = await api(baseUrl, '/api/config', {
       method: 'POST',
@@ -72,6 +69,7 @@ describe('ResQnet Backend API Lifecycle', () => {
   });
 
   it('full lifecycle: arm -> SSE stream -> heartbeat -> heartbeat loss -> Tier 2 -> checkin -> Tier 3 -> disarm', async () => {
+    await api(baseUrl, '/api/config', { method: 'POST', body: { contacts: { circle1: [{ name: 'Test guardian', phone: '+15555550111', whatsapp: '+15555550111' }], circle2: [{ name: 'Backup', phone: '+15555550112', whatsapp: '+15555550112' }], securityWebhook: 'https://campus-security.local/webhook/resqnet-sos' } } });
     // 1. Arm silently with live GPS location
     const armRes = await api(baseUrl, '/api/arm', {
       method: 'POST',
@@ -198,6 +196,7 @@ describe('ResQnet Backend API Lifecycle', () => {
   });
 
   it('POST /api/ble-witness processes 24-byte blind BLE packet and jumps to TIER_2_ACTIVE_ESCALATION', async () => {
+    await api(baseUrl, '/api/config', { method: 'POST', body: { contacts: { circle1: [{ name: 'Test guardian', phone: '+15555550111', whatsapp: '+15555550111' }], circle2: [] } } });
     // 24 bytes = 48 hex chars: "4348" ("CH") + 8B tokenHash + 1B score (0x5a=90) + 1B mask (0x07) + 12B encrypted vector
     const beaconHex = '4348' + 'aabbccddeeff0011' + '5a' + '07' + '00112233445566778899aabb';
     assert.equal(beaconHex.length, 48);
@@ -221,7 +220,9 @@ describe('ResQnet Backend API Lifecycle', () => {
     const logsRes = await api(baseUrl, `/api/logs/${bleRes.data.token}`);
     assert.equal(logsRes.status, 200);
     assert.equal(logsRes.data.bleWitnesses.length, 1);
-    assert.ok(logsRes.data.dispatches.some((d) => d.tier === 'TIER_2_ACTIVE_ESCALATION'));
+    const tier2Dispatches = logsRes.data.dispatches.filter((d) => d.tier === 'TIER_2_ACTIVE_ESCALATION');
+    assert.ok(tier2Dispatches.length > 0, 'Tier 2 escalation must create outbound dispatches');
+    assert.ok(tier2Dispatches.some((d) => d.channel === 'sms' || d.channel === 'whatsapp'), 'Tier 2 must alert contacts over a delivery channel');
   });
 
   it('auto-downgrades TIER_1_SILENT_WATCH to DISARMED after calm window elapses', async () => {
@@ -251,33 +252,31 @@ describe('ResQnet Backend API Lifecycle', () => {
     }
   });
 
-  it('persists config/sessions across serverless instances and dispatches "help me now" + Google Maps URL to 8218163693', async () => {
-    const tmpStore = path.join(os.tmpdir(), `resqnet-test-${Date.now()}.json`);
-    const instA = await startTestServer({ storePath: tmpStore });
-    const instB = await startTestServer({ storePath: tmpStore });
+  it('uses per-session contacts and dispatches only to the configured test recipient', async () => {
+    const instA = await startTestServer({ storePath: null });
 
     try {
-      // Save 8218163693 on instance A
+      // Configure an obviously fake recipient for this test session.
       const cfgRes = await api(instA.baseUrl, '/api/config', {
         method: 'POST',
         body: {
           wakePhrase: 'Check the blue notebook',
           contacts: {
-            circle1: [{ name: 'Primary', phone: '8218163693', whatsapp: '8218163693' }],
+            circle1: [{ name: 'Primary', phone: '+15555550100', whatsapp: '+15555550100' }],
             circle2: []
           }
         }
       });
       assert.equal(cfgRes.status, 200);
 
-      // Arm on instance B with pass-through contacts + real GPS location
-      const armRes = await api(instB.baseUrl, '/api/arm', {
+      // Arm with the account's contacts and a synthetic GPS location.
+      const armRes = await api(instA.baseUrl, '/api/arm', {
         method: 'POST',
         body: {
           source: 'wake_phrase',
           location: { lat: 26.8467, lng: 80.9462, accuracy: 8 },
           contacts: {
-            circle1: [{ name: 'Primary', phone: '8218163693', whatsapp: '8218163693' }],
+            circle1: [{ name: 'Primary', phone: '+15555550100', whatsapp: '+15555550100' }],
             circle2: []
           }
         }
@@ -285,24 +284,29 @@ describe('ResQnet Backend API Lifecycle', () => {
       assert.equal(armRes.status, 200);
       const { token } = armRes.data;
 
-      // Read logs back from instance A (verifying /tmp store sync across instances)
       const logsRes = await api(instA.baseUrl, `/api/logs/${token}`);
       assert.equal(logsRes.status, 200);
       const targetDispatch = logsRes.data.dispatches.find(
         (d) =>
-          d.recipient === '8218163693' &&
+          d.recipient === '+15555550100' &&
           typeof d.payload?.message === 'string' &&
           d.payload.message.includes('help me now') &&
           d.payload.message.includes('https://www.google.com/maps?q=26.8467,80.9462')
       );
-      assert.ok(targetDispatch, 'Expected dispatch to 8218163693 with "help me now" + Google Maps URL');
+      assert.ok(targetDispatch, 'Expected dispatch to the fake test recipient with "help me now" + Google Maps URL');
       assert.equal(targetDispatch.deliveryMode, 'simulated_dispatch');
+
+      await api(instA.baseUrl, '/api/config', { method: 'POST', body: { contacts: { circle1: [{ name: 'Second guardian', phone: '+15555550101', whatsapp: '+15555550101' }], circle2: [] } } });
+      const secondArm = await api(instA.baseUrl, '/api/arm', { method: 'POST', body: { source: 'wake_phrase' } });
+      const secondLogs = await api(instA.baseUrl, `/api/logs/${secondArm.data.token}`);
+      assert.ok(secondLogs.data.dispatches.some((d) => d.recipient === '+15555550101'));
+      assert.ok(!secondLogs.data.dispatches.some((d) => d.recipient === '+15555550100'));
+      const firstLogsAgain = await api(instA.baseUrl, `/api/logs/${token}`);
+      assert.ok(firstLogsAgain.data.dispatches.some((d) => d.recipient === '+15555550100'));
+      assert.ok(!firstLogsAgain.data.dispatches.some((d) => d.recipient === '+15555550101'));
     } finally {
       instA.engine.shutdown();
-      instB.engine.shutdown();
       await new Promise((r) => instA.server.close(r));
-      await new Promise((r) => instB.server.close(r));
-      try { fs.unlinkSync(tmpStore); } catch {}
     }
   });
 });

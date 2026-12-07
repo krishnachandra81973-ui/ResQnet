@@ -43,13 +43,29 @@ router.post('/register', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+// Resend the signup OTP through Supabase Auth. Supabase enforces provider-side
+// OTP expiry, verification-attempt limits, and SMS rate limits.
+router.post('/resend-phone', async (req, res, next) => {
+  try {
+    const { phone } = req.body || {};
+    if (!/^\+[1-9]\d{7,14}$/.test(String(phone || ''))) {
+      return res.status(400).json({ ok: false, error: 'Enter a valid phone number in international format.' });
+    }
+    await supabaseAuth('resend', { type: 'sms', phone });
+    res.json({ ok: true, message: 'A new verification code has been sent if the account is eligible.' });
+  } catch (error) { next(error); }
+});
+
 router.post('/verify-phone', async (req, res, next) => {
   try {
     const { phone, code } = req.body || {};
     if (!/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || !/^\d{4,8}$/.test(String(code || ''))) return res.status(400).json({ ok: false, error: 'Valid phone number and SMS code are required.' });
     const result = await supabaseAuth('verify', { phone, token: code, type: 'sms' });
-    setAuthCookies(res,result);
-    res.json({ ok: true, session: { expires_at: result.expires_at }, user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || '' } });
+    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+      return res.status(401).json({ ok: false, error: 'The code was not accepted. Request a new code and try again.' });
+    }
+    setAuthCookies(res,result.session);
+    res.json({ ok: true, verified: true, nextStep: 'account_setup', session: { expires_at: result.session.expires_at }, user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || '' } });
   } catch (error) { next(error); }
 });
 
@@ -58,8 +74,11 @@ router.post('/login', async (req, res, next) => {
     const { phone, password } = req.body || {};
     if (!/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || !password) return res.status(400).json({ ok: false, error: 'Enter your phone in +91XXXXXXXXXX format and password.' });
     const result = await supabaseAuth('token?grant_type=password', { phone, password });
-    setAuthCookies(res,result);
-    res.json({ ok: true, session: { expires_at: result.expires_at }, user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || '' } });
+    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+      return res.status(401).json({ ok: false, error: 'The code was not accepted. Request a new code and try again.' });
+    }
+    setAuthCookies(res,result.session);
+    res.json({ ok: true, session: { expires_at: result.session.expires_at }, user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || '' } });
   } catch (error) { next(error); }
 });
 

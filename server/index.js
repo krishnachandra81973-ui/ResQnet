@@ -12,7 +12,11 @@ const __dirname = path.dirname(__filename);
 
 export function createApp(options = {}) {
   const app = express();
-  const engine = createEscalationEngine(options);
+  const engine = createEscalationEngine({ ...options, onDispatch: (dispatches) => {
+    // Each callback receives only the newly-created records, including timer/BLE paths.
+    void deliverExternalNotifications(dispatches);
+    if (typeof options.onDispatch === 'function') options.onDispatch(dispatches);
+  } });
   const publicDir = options.publicDir || path.resolve(__dirname, '../public');
 
   app.use(express.json({ limit: '1mb' }));
@@ -73,8 +77,8 @@ export function createApp(options = {}) {
       const db = getSupabaseAdmin();
       const rows = [...(contacts.circle1 || []).map((c) => ({...c,circle:1})), ...(contacts.circle2 || []).map((c) => ({...c,circle:2}))].filter((c) => c.phone);
       for (const c of rows) { if (!/^\+[1-9]\d{7,14}$/.test(c.phone)) return res.status(400).json({ok:false,error:'Emergency contact numbers must use international format, e.g. +919876543210.'}); }
-      const { error: delError } = await db.from('emergency_contacts').delete().eq('user_id', req.user.id); if (delError) throw delError;
-      if (rows.length) { const { error } = await db.from('emergency_contacts').insert(rows.map((c) => ({ user_id:req.user.id,name:String(c.name||'Emergency contact').slice(0,80),phone:c.phone,whatsapp_enabled:true,sms_enabled:true,circle:c.circle }))); if (error) throw error; }
+      const { error: replaceError } = await db.rpc('replace_emergency_contacts', { p_user_id: req.user.id, p_contacts: rows.map((c) => ({ name:String(c.name||'Emergency contact').slice(0,80), phone:c.phone, whatsapp_enabled:c.whatsapp_enabled !== false, sms_enabled:c.sms_enabled !== false, circle:c.circle })) });
+      if (replaceError) throw replaceError;
       const config = engine.updateConfig({ wakePhrase: body.wakePhrase }); config.contacts = await readUserContacts(req.user.id);
       res.json({ ok: true, config });
     } catch (e) { next(e); }
@@ -82,30 +86,15 @@ export function createApp(options = {}) {
 
   app.get('/api/contacts', async (req,res,next) => { try { const contacts=await readUserContacts(req.user.id); res.json({ok:true,contacts}); } catch(e){next(e);} });
 
-  async function persistDispatchAttempts(userId, token, dispatches) {
-    if (testMode) return;
-    const db = getSupabaseAdmin();
-    const { data: session } = await db.from('sos_sessions').select('id').eq('token', token).eq('user_id', userId).maybeSingle();
-    if (!session) return;
-    const rows = (dispatches || []).filter((d) => d.channel === 'sms' || d.channel === 'whatsapp').map((d) => ({
-      session_id:session.id,user_id:userId,channel:d.channel,recipient_masked:String(d.recipient||'').replace(/.(?=.{4})/g,'•'),provider_status:d.status || d.deliveryMode,provider_message_id:d.providerMessageId || null
-    }));
-    if (rows.length) { const { error } = await db.from('notification_attempts').insert(rows); if (error) console.error('notification audit insert failed', error.message); }
-  }
-
   app.post('/api/arm', async (req, res, next) => {
     try {
       const contacts = await readUserContacts(req.user.id);
-      engine.updateConfig({ contacts });
-      const result = engine.armSession(req.body || {});
+      const result = engine.armSession({ ...(req.body || {}), contacts });
       const loc = req.body?.location || {};
       if (!testMode) {
-        const { error: saveError } = await getSupabaseAdmin().from('sos_sessions').insert({ token:result.token,user_id:req.user.id,source:req.body?.source || 'passive_fusion',latitude:Number.isFinite(Number(loc.lat))?Number(loc.lat):null,longitude:Number.isFinite(Number(loc.lng))?Number(loc.lng):null,accuracy_m:Number.isFinite(Number(loc.accuracy))?Number(loc.accuracy):null });
+        const { error: saveError } = await getSupabaseAdmin().from('sos_sessions').insert({ token:result.token,user_id:req.user.id,source:req.body?.source || 'passive_fusion',latitude:Number.isFinite(Number(loc.lat))?Number(loc.lat):null,longitude:Number.isFinite(Number(loc.lng))?Number(loc.lng):null,accuracy_m:Number.isFinite(Number(loc.accuracy))?Number(loc.accuracy):null,last_heartbeat_at:new Date().toISOString(),next_deadline_at:new Date(Date.now()+Number(process.env.HEARTBEAT_INTERVAL_MS||15000)*2).toISOString() });
         if (saveError) throw saveError;
       }
-      const logsData = engine.getSessionLogs(result.token);
-      await deliverExternalNotifications(logsData.dispatches);
-      await persistDispatchAttempts(req.user.id, result.token, logsData.dispatches);
       if (!testMode) { const sessionRow=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',result.token).single(); if(sessionRow.error) throw sessionRow.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:sessionRow.data.id,event_type:'SOS_ARMED',payload:{source:req.body?.source,location:loc}}); }
       res.json(result);
     } catch (err) {
@@ -170,13 +159,20 @@ export function createApp(options = {}) {
     }
   });
 
-  app.post('/api/heartbeat', requireOwnedSession, (req, res, next) => {
+  app.post('/api/heartbeat', requireOwnedSession, async (req, res, next) => {
     try {
       const { token } = req.body || {};
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
-      res.json(engine.recordHeartbeat(token));
+      const result = engine.recordHeartbeat(token);
+      if (!testMode) {
+        const now = new Date();
+        const interval = Number(process.env.HEARTBEAT_INTERVAL_MS || 15000);
+        const { error } = await getSupabaseAdmin().from('sos_sessions').update({ last_heartbeat_at: now.toISOString(), next_deadline_at: new Date(now.getTime() + interval * 2).toISOString(), updated_at: now.toISOString() }).eq('token', token).eq('user_id', req.user.id);
+        if (error) throw error;
+      }
+      res.json(result);
     } catch (err) {
       next(err);
     }
@@ -210,8 +206,6 @@ export function createApp(options = {}) {
       }
       const result = engine.escalateSession(token, { tier, reason });
       if (!testMode) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'SOS_ESCALATED',payload:{tier:result.tier,reason}}); }
-      await deliverExternalNotifications(engine.getSessionLogs(token).dispatches);
-      await persistDispatchAttempts(req.user.id, token, engine.getSessionLogs(token).dispatches);
       if (!testMode) await getSupabaseAdmin().from('sos_sessions').update({tier:result.tier,updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
     } catch (err) {
@@ -238,8 +232,6 @@ export function createApp(options = {}) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
       const result = engine.disarmSession(token, { reason });
-      await deliverExternalNotifications(engine.getSessionLogs(token).dispatches);
-      await persistDispatchAttempts(req.user.id, token, engine.getSessionLogs(token).dispatches);
       if (!testMode) await getSupabaseAdmin().from('sos_sessions').update({status:'CLOSED',tier:result.tier,ended_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
     } catch (err) {
