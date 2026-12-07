@@ -18,7 +18,7 @@ export function createEscalationEngine(options = {}) {
   const storePath =
     options.storePath !== undefined
       ? options.storePath
-      : (process.env.CHAITANYA_STORE_PATH || '/tmp/resqnet_store.json');
+      : (process.env.RESQNET_STORE_PATH || '/tmp/resqnet_store.json');
 
   const config = {
     wakePhrase: 'Check the blue notebook',

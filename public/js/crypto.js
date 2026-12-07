@@ -1,5 +1,5 @@
 /**
- * Chaitanya WebCrypto AES-GCM Module
+ * ResQnet WebCrypto AES-GCM Module
  * Encrypts victim GPS coordinates on-device before transmission so the server
  * only sees ciphertext + IV, and only authorized Guardians with the key can decrypt.
  */
@@ -66,7 +66,7 @@ export async function deriveKeyFromToken(token) {
   const enc = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
-    enc.encode(`chaitanya-e2ee:${token}`),
+    enc.encode(`resqnet-e2ee:${token}`),
     'PBKDF2',
     false,
     ['deriveKey']
@@ -74,7 +74,7 @@ export async function deriveKeyFromToken(token) {
   return crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt: enc.encode('chaitanya-guardian-salt-v1'),
+      salt: enc.encode('resqnet-guardian-salt-v1'),
       iterations: 10000,
       hash: 'SHA-256',
     },

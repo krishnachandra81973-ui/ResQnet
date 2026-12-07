@@ -7,9 +7,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="icon" href="/icons/icon-192.png" type="image/png" />
-  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-  <title>ResQnet</title>
+  <link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.svg" />
+  <title>ResQnet — Zero-Trace Digital Guardian</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -28,24 +28,24 @@
   </script>
   <style>
     body {
-      background: radial-gradient(circle at 12% 10%, rgba(244, 114, 182, 0.28), transparent 42%),
-                  radial-gradient(circle at 88% 18%, rgba(251, 113, 133, 0.22), transparent 44%),
-                  radial-gradient(circle at 50% 90%, rgba(219, 39, 119, 0.20), transparent 48%),
-                  linear-gradient(160deg, #6b1d3f 0%, #4c132d 52%, #390d22 100%);
+      background: radial-gradient(circle at 10% 8%, rgba(244, 114, 182, 0.22), transparent 38%),
+                  radial-gradient(circle at 90% 15%, rgba(251, 113, 133, 0.18), transparent 40%),
+                  radial-gradient(circle at 50% 92%, rgba(236, 72, 153, 0.14), transparent 45%),
+                  linear-gradient(160deg, #fff5f8 0%, #fce7f3 50%, #fdf2f8 100%);
       background-attachment: fixed;
       color: #1e1020;
       font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
     }
     .glass-card {
-      background: rgba(255, 245, 249, 0.92);
+      background: rgba(255, 255, 255, 0.85);
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(249, 168, 212, 0.65);
-      box-shadow: 0 20px 45px -12px rgba(24, 4, 14, 0.45), 0 4px 12px rgba(244, 114, 182, 0.14);
+      border: 1px solid rgba(251, 207, 232, 0.9);
+      box-shadow: 0 18px 42px -12px rgba(236, 72, 153, 0.14), 0 4px 12px rgba(244, 114, 182, 0.08);
     }
     .glass-sub {
-      background: rgba(253, 242, 248, 0.94);
-      border: 1px solid rgba(244, 114, 182, 0.45);
+      background: rgba(253, 242, 248, 0.9);
+      border: 1px solid rgba(249, 168, 212, 0.55);
     }
     .phone-bezel {
       background: linear-gradient(145deg, #2d1426 0%, #10040d 50%, #2d1426 100%);
@@ -56,12 +56,7 @@
     }
     .preserve-3d {
       transform-style: preserve-3d;
-      animation: floatLevitate 4.5s ease-in-out infinite;
-      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    @keyframes floatLevitate {
-      0%, 100% { transform: translateY(0px) scale(1); }
-      50% { transform: translateY(-10px) scale(1.015); }
+      transition: transform 0.18s ease-out;
     }
     .scroll-3d-card {
       transform: perspective(1000px) rotateX(6deg) translateY(16px) scale(0.97);
@@ -88,19 +83,20 @@
 <body class="min-h-screen flex flex-col text-[#1e1020] antialiased selection:bg-pink-300/40 selection:text-[#1e1020]">
 
   <!-- Top Navigation -->
-  <header class="border-b border-pink-400/25 bg-[#3b0d22]/85 backdrop-blur-xl sticky top-0 z-40 shadow-lg shadow-black/20">
-    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[70px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
-      <div class="flex items-center gap-3">
-        <img src="/icons/logo.png" alt="ResQnet Logo" class="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl object-cover shadow-lg shadow-pink-500/30 ring-2 ring-pink-300/40 shrink-0" />
+  <header class="border-b border-pink-200/80 bg-white/80 backdrop-blur-xl sticky top-0 z-40">
+    <div class="max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:min-h-[68px] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
+      <div class="flex items-center gap-2.5 sm:gap-3">
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center shadow-lg shadow-pink-500/25 ring-1 ring-pink-200 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 5-3.5 9-7 10-3.5-1-7-5-7-10V7l7-4z" />
+          </svg>
+        </div>
         <div>
           <div class="flex items-center gap-2">
-            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white leading-none">ResQnet</h1>
-            <span class="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-gradient-to-r from-pink-500/25 to-rose-500/25 text-pink-200 border border-pink-400/35">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              E2EE · LIVE SHIELD
-            </span>
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-[#1e1020] leading-none">ResQnet</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">E2EE</span>
           </div>
-          <p class="text-[11px] text-pink-200/85 mt-0.5 sm:mt-1 font-medium">Silent Voice Protection · Instant GPS</p>
+          <p class="text-[10px] sm:text-[11px] text-[#5c3556] mt-0.5 sm:mt-1">Zero-Trace Digital Guardian</p>
         </div>
       </div>
 
@@ -145,11 +141,11 @@
           </div>
 
           <div class="space-y-3">
-            <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
-              Speak Your Secret Phrase. <span class="bg-gradient-to-r from-pink-300 via-rose-300 to-pink-200 bg-clip-text text-transparent">Zero Screen Trace.</span>
+            <h2 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#1e1020] leading-[1.12]">
+              Speak Your Secret Phrase. <span class="bg-gradient-to-r from-pink-500 to-rose-600 bg-clip-text text-transparent">Zero Screen Trace.</span>
             </h2>
-            <p class="text-sm sm:text-base text-pink-100/90 leading-relaxed">
-              Even when your phone is locked in your pocket, ResQnet listens on-device in RAM, grabs your exact GPS, and dispatches <strong class="text-white">"help me now"</strong> + a live Google Maps link to your trusted circle.
+            <p class="text-sm sm:text-base text-[#5c3556] leading-relaxed">
+              Even when your phone is locked in your pocket, ResQnet listens on-device in RAM, grabs your exact GPS, and dispatches <strong class="text-[#1e1020]">"help me now"</strong> + a live Google Maps link to your trusted circle.
             </p>
           </div>
 
@@ -157,27 +153,39 @@
           <div class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
             <div>
               <h3 class="text-base font-bold text-[#1e1020]">Create Your ResQnet Account</h3>
-              <p class="text-xs text-[#5c3556] mt-0.5">Enter your name and mobile number to personalize your safety shield.</p>
+              <p class="text-xs text-[#5c3556] mt-0.5">Register with a verified mobile number and password, or switch to sign in.</p>
             </div>
 
             <form id="account-form" class="space-y-3.5">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs font-semibold text-[#5c3556] mb-1">Full Name</label>
-                  <input id="account-name" type="text" required placeholder="keshav narayan"
-                    class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-[#5c3556] mb-1">Mobile Number</label>
-                  <input id="account-phone" type="tel" required placeholder="enter number"
-                    class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
-                </div>
+              <div id="account-name-wrap">
+                <label class="block text-xs font-semibold text-[#5c3556] mb-1">Full Name</label>
+                <input id="account-name" type="text" required placeholder="e.g. Ananya Sharma"
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5c3556] mb-1">Mobile Number (include +91)</label>
+                <input id="account-phone" type="tel" required placeholder="+919876543210" autocomplete="tel"
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-[#5c3556] mb-1">Password (minimum 10 characters)</label>
+                <input id="account-password" type="password" required minlength="10" autocomplete="new-password" placeholder="Create a strong password"
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020] placeholder-pink-300 focus:outline-none focus:border-pink-500 focus:ring-2 focus:ring-pink-200 transition" />
+              </div>
+              <div id="account-otp-wrap" class="hidden">
+                <label class="block text-xs font-semibold text-[#5c3556] mb-1">SMS verification code</label>
+                <input id="account-otp" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Enter SMS code"
+                  class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-white border border-pink-200 text-sm text-[#1e1020]" />
               </div>
               <p id="account-error" class="text-xs font-semibold text-rose-600 hidden"></p>
               <button id="btn-create-account" type="submit"
                 class="w-full min-h-[48px] py-3 px-5 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-sm font-bold transition-all shadow-lg shadow-pink-500/25">
                 Create Account &amp; Continue
               </button>
+              <div class="flex items-center justify-between text-xs">
+                <button id="account-mode-toggle" type="button" class="font-semibold text-rose-700 underline">Already registered? Sign in</button>
+                <button id="account-verify-btn" type="button" class="hidden font-semibold text-rose-700 underline">Verify phone</button>
+              </div>
             </form>
           </div>
         </div>
@@ -186,7 +194,7 @@
         <div class="lg:col-span-6 perspective-stage flex justify-center py-4">
           <div id="hero-3d-card" class="preserve-3d w-full max-w-[340px] glass-card rounded-[38px] p-6 space-y-5 relative">
             <div class="flex items-center justify-between">
-              <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">RESQNET SHIELD</span>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-pink-100 text-rose-700 border border-pink-200">3D LIVE SHIELD</span>
               <span class="text-xs font-mono text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200">0 Bytes Uploaded</span>
             </div>
 
@@ -534,20 +542,24 @@
           <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-pink-100 text-rose-700 border border-pink-200">Screen-Off Wake</span>
         </div>
         <p class="text-xs text-[#5c3556] leading-relaxed">
-          Install the compiled <strong>ResQnet.apk</strong> (includes <code class="text-[#1e1020] font-mono">SEND_SMS</code> + locked-screen voice service).
+          Install the compiled <strong>ResQnet.apk</strong> built by GitHub Actions (includes <code class="text-[#1e1020] font-mono">SEND_SMS</code> + locked-screen voice service), or download the Android Studio source zip.
         </p>
         <div class="flex flex-col gap-2">
-          <a href="https://github.com/krishnachandra81973-ui/ResQnet/releases/latest/download/ResQnet.apk" download="ResQnet.apk" target="_blank" rel="noopener noreferrer" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20 flex items-center justify-center gap-2">
+          <a href="https://github.com/krishnachandra81973-ui/ResQnet/releases/latest/download/ResQnet.apk" target="_blank" rel="noopener noreferrer" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white text-xs font-semibold transition-all shadow-md shadow-pink-500/20 flex items-center justify-center gap-2">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3" />
             </svg>
-            Download ResQnet.apk
+            Download ResQnet.apk (GitHub Release)
+          </a>
+          <a href="/downloads/resqnet-android.zip" download="resqnet-android.zip" class="w-full min-h-[40px] py-2 px-4 rounded-2xl bg-white hover:bg-pink-50 border border-pink-300 text-[#5c3556] text-xs font-semibold transition-all flex items-center justify-center gap-2">
+            Download Android Source Code (.zip)
           </a>
         </div>
       </div>
     </div>
   </div>
 
-  <script type="module" src="/js/app.js?v=14"></script>
+  <script>window.RESQNET_API_BASE = "";</script>
+  <script type="module" src="/js/app.js?v=10"></script>
 </body>
 </html>

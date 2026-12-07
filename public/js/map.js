@@ -1,5 +1,5 @@
 /**
- * Chaitanya Google Maps Embed Controller
+ * ResQnet Google Maps Embed Controller
  * Updates the embedded Google Maps iframe and direct clickable Google Maps link
  * with the decrypted victim coordinates.
  */

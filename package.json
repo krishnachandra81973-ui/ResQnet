@@ -1,7 +1,7 @@
 {
   "name": "resqnet",
   "version": "1.0.0",
-  "description": "ResQnet — Zero-Touch Covert Digital Guardian Backend (PS 02)",
+  "description": "ResQnet \u2014 Zero-Touch Covert Digital Guardian Backend (PS 02)",
   "type": "module",
   "main": "server/index.js",
   "scripts": {

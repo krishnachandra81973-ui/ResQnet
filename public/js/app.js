@@ -9,7 +9,11 @@ import { GoogleMapView } from './map.js';
 const PERM_STORAGE_KEY = 'resqnet_permissions';
 const GPS_STORAGE_KEY = 'resqnet_last_gps';
 const CONFIG_STORAGE_KEY = 'resqnet_config';
+const API_BASE = String(window.RESQNET_API_BASE || '').replace(/\/$/, '');
+const apiUrl = (path) => `${API_BASE}${path}`;
 const ACCOUNT_STORAGE_KEY = 'resqnet_account';
+let accountMode = 'register';
+let pendingPhoneVerification = false;
 
 // ==================== STATE ====================
 const state = {
@@ -69,14 +73,18 @@ function updateLockClocks() {
 
 // ==================== API HELPERS ====================
 async function apiJson(url, options = {}) {
-  const res = await fetch(url, {
+  const request = () => fetch(apiUrl(url), {
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+  let res = await request();
+  if (res.status === 401 && !['/api/auth/login','/api/auth/register','/api/auth/verify-phone','/api/auth/refresh','/api/auth/logout'].includes(url)) {
+    const refresh = await fetch(apiUrl('/api/auth/refresh'), { method: 'POST', credentials: 'include' });
+    if (refresh.ok) res = await request();
   }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
 
@@ -127,78 +135,62 @@ function startRealGpsWatcher() {
   } catch {}
 }
 
-async function seedIpLocationIfNeeded() {
-  if (state.lastRealGps || state.ipSeeded) return null;
-  state.ipSeeded = true;
-  try {
-    const res = await fetch('https://ipwho.is/', { signal: AbortSignal.timeout(3000) });
-    const data = await res.json();
-    if (data && data.success && typeof data.latitude === 'number' && typeof data.longitude === 'number') {
-      state.demoLat = data.latitude;
-      state.demoLng = data.longitude;
-      return { lat: data.latitude, lng: data.longitude, accuracy: 2500, timestamp: new Date().toISOString() };
-    }
-  } catch {}
-  return null;
-}
-
-function requestBrowserPosition(highAccuracy, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error('UNSUPPORTED'));
+function getCurrentPositionOrFallback() {
+  return new Promise((resolve) => {
+    // Never add random jitter when real GPS is already known
+    if (state.lastRealGps) {
+      resolve({
+        lat: state.lastRealGps.lat,
+        lng: state.lastRealGps.lng,
+        accuracy: state.lastRealGps.accuracy || 10,
+        timestamp: new Date().toISOString(),
+      });
       return;
     }
+
+    const fallback = () => ({
+      lat: state.demoLat,
+      lng: state.demoLng,
+      accuracy: 14,
+      timestamp: new Date().toISOString(),
+    });
+
+    if (!navigator.geolocation) {
+      resolve(fallback());
+      return;
+    }
+
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback());
+      }
+    }, 2000);
+
     navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracy: Math.round(pos.coords.accuracy || 15),
-        timestamp: new Date().toISOString(),
-      }),
-      (err) => reject(err),
-      { enableHighAccuracy: highAccuracy, timeout: timeoutMs, maximumAge: 15000 }
+      (pos) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        const gps = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy || 10),
+          timestamp: new Date().toISOString(),
+        };
+        saveRealGps(gps);
+        resolve(gps);
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(fallback());
+      },
+      { enableHighAccuracy: true, timeout: 1800, maximumAge: 5000 }
     );
   });
-}
-
-async function getCurrentPositionOrFallback() {
-  if (state.lastRealGps) {
-    return {
-      lat: state.lastRealGps.lat,
-      lng: state.lastRealGps.lng,
-      accuracy: state.lastRealGps.accuracy || 10,
-      timestamp: new Date().toISOString(),
-    };
-  }
-
-  try {
-    const gps = await requestBrowserPosition(true, 6500);
-    saveRealGps(gps);
-    startRealGpsWatcher();
-    return gps;
-  } catch (err) {
-    if (err?.code !== 1) {
-      try {
-        const gpsLow = await requestBrowserPosition(false, 6500);
-        saveRealGps(gpsLow);
-        startRealGpsWatcher();
-        return gpsLow;
-      } catch {}
-    }
-  }
-
-  const ipLoc = await seedIpLocationIfNeeded();
-  if (ipLoc) {
-    updateGpsReadouts(ipLoc);
-    return ipLoc;
-  }
-
-  return {
-    lat: state.demoLat,
-    lng: state.demoLng,
-    accuracy: 14,
-    timestamp: new Date().toISOString(),
-  };
 }
 
 // ==================== PERMISSIONS (LOCALSTORAGE PERSISTENCE) ====================
@@ -449,7 +441,8 @@ async function connectGuardianSse(token) {
     state.cryptoKey = await deriveKeyFromToken(token);
   }
 
-  const es = new EventSource(`/api/events/${encodeURIComponent(token)}`);
+  const ticketResult = await apiJson('/api/events-ticket', { method: 'POST', body: JSON.stringify({ token }) });
+  const es = new EventSource(apiUrl(`/api/events/${encodeURIComponent(token)}?ticket=${encodeURIComponent(ticketResult.ticket)}`), { withCredentials: true });
   state.eventSource = es;
 
   if ($('guardian-sse-status')) {
@@ -617,8 +610,9 @@ function normalizePhoneInput(raw) {
   const cleaned = String(raw || '').replace(/[^\d+]/g, '');
   if (!cleaned) return '';
   if (cleaned.startsWith('+')) return cleaned;
-  if (cleaned.length === 11 && cleaned.startsWith('0')) return cleaned.slice(1);
+  if (cleaned.length === 11 && cleaned.startsWith('0')) return `+91${cleaned.slice(1)}`;
   if (cleaned.length === 12 && cleaned.startsWith('91')) return `+${cleaned}`;
+  if (cleaned.length === 10) return `+91${cleaned}`;
   return cleaned;
 }
 
@@ -740,27 +734,53 @@ function bindEvents() {
     }
   });
 
-  $('btn-perm-loc')?.addEventListener('click', async () => {
+  $('btn-perm-loc')?.addEventListener('click', () => {
     const badge = $('perm-loc-status');
-    setPermStatus(badge, 'Checking GPS...');
-    try {
-      let gps;
-      try {
-        gps = await requestBrowserPosition(true, 6500);
-      } catch (err) {
-        if (err?.code === 1) throw err;
-        gps = await requestBrowserPosition(false, 6500);
+    if (!navigator.geolocation) {
+      setPermStatus(badge, 'Simulated (Saved)');
+      savePermission('loc', 'Simulated (Saved)');
+      return;
+    }
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        setPermStatus(badge, 'Simulated (Saved)');
+        savePermission('loc', 'Simulated (Saved)');
       }
-      setPermStatus(badge, 'Granted (Saved)');
-      savePermission('loc', 'Granted (Saved)');
-      saveRealGps(gps);
-      startRealGpsWatcher();
-    } catch (err) {
-      if (err?.code === 1) {
-        setPermStatus(badge, 'Denied');
-      } else {
-        const ipLoc = await seedIpLocationIfNeeded();
-        if (ipLoc) updateGpsReadouts(ipLoc);
+    }, 2500);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            setPermStatus(badge, 'Granted (Saved)');
+            savePermission('loc', 'Granted (Saved)');
+            saveRealGps({
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy: Math.round(pos.coords.accuracy || 10),
+              timestamp: new Date().toISOString(),
+            });
+            startRealGpsWatcher();
+          }
+        },
+        (err) => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            const label = err?.code === 1 ? 'Denied' : 'Simulated (Saved)';
+            setPermStatus(badge, label);
+            if (err?.code !== 1) savePermission('loc', label);
+          }
+        },
+        { enableHighAccuracy: true, timeout: 2200, maximumAge: 5000 }
+      );
+    } catch (_) {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
         setPermStatus(badge, 'Simulated (Saved)');
         savePermission('loc', 'Simulated (Saved)');
       }
@@ -953,9 +973,10 @@ function init3DScrollAndAccount() {
   const updateHero3D = () => {
     if (!heroCard || state.activeTab !== 'welcome') return;
     const scrollY = window.scrollY || 0;
-    const shiftY = Math.min(28, scrollY * 0.08);
-    const scaleVal = Math.max(0.95, 1 - scrollY * 0.00018);
-    heroCard.style.transform = `translateY(${shiftY}px) scale(${scaleVal})`;
+    const rotX = Math.max(-10, Math.min(10, 4 - scrollY * 0.025));
+    const rotY = Math.max(-12, Math.min(12, -6 + scrollY * 0.03));
+    const transZ = Math.min(24, scrollY * 0.06);
+    heroCard.style.transform = `perspective(1200px) rotateX(${rotX}deg) rotateY(${rotY}deg) translateZ(${transZ}px)`;
     revealVisible3DCards();
   };
 
@@ -975,37 +996,72 @@ function init3DScrollAndAccount() {
     revealVisible3DCards();
   }
 
-  $('btn-logout')?.addEventListener('click', () => {
-    try {
-      localStorage.removeItem(ACCOUNT_STORAGE_KEY);
-    } catch {}
+  $('btn-logout')?.addEventListener('click', async () => {
+    await apiJson('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    localStorage.removeItem(ACCOUNT_STORAGE_KEY);
     applyAccountHeader(null);
     switchTab('welcome');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
-  $('account-form')?.addEventListener('submit', (e) => {
+  const modeToggle = $('account-mode-toggle');
+  modeToggle?.addEventListener('click', () => {
+    accountMode = accountMode === 'register' ? 'login' : 'register';
+    $('account-name-wrap')?.classList.toggle('hidden', accountMode === 'login');
+    $('account-name').required = accountMode === 'register';
+    $('account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
+    $('account-password').minLength = accountMode === 'login' ? 1 : 10;
+    $('btn-create-account').textContent = accountMode === 'login' ? 'Sign In' : 'Create Account & Continue';
+    modeToggle.textContent = accountMode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in';
+    $('account-error')?.classList.add('hidden');
+  });
+
+  $('account-verify-btn')?.addEventListener('click', async () => {
+    const errEl = $('account-error');
+    try {
+      const phone = normalizePhoneInput($('account-phone').value.trim());
+      const code = $('account-otp').value.trim();
+      const result = await apiJson('/api/auth/verify-phone', { method: 'POST', body: JSON.stringify({ phone, code }) });
+      const account = { name: result.user.name || $('account-name').value.trim(), phone };
+      localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
+      pendingPhoneVerification = false;
+      $('account-otp-wrap')?.classList.add('hidden');
+      $('account-verify-btn')?.classList.add('hidden');
+      applyAccountHeader(account);
+      await loadConfig();
+      switchTab('setup');
+    } catch (error) { errEl.textContent = error.message; errEl.classList.remove('hidden'); }
+  });
+
+  $('account-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('account-name')?.value.trim() || '';
-    const phone = $('account-phone')?.value.trim() || '';
+    const phone = normalizePhoneInput($('account-phone')?.value.trim() || '');
+    const password = $('account-password')?.value || '';
     const errEl = $('account-error');
-
-    if (!name || !phone) {
-      if (errEl) {
-        errEl.textContent = 'Please enter both your full name and mobile number.';
-        errEl.classList.remove('hidden');
-      }
-      return;
-    }
-    if (errEl) errEl.classList.add('hidden');
-
-    const account = { name, phone, createdAt: new Date().toISOString() };
     try {
+      if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('Enter your number in international format, for example +919876543210.');
+      if (accountMode === 'register' && (!name || password.length < 10)) throw new Error('Enter your name and a password with at least 10 characters.');
+      const result = await apiJson(accountMode === 'login' ? '/api/auth/login' : '/api/auth/register', {
+        method: 'POST', body: JSON.stringify(accountMode === 'login' ? { phone, password } : { name, phone, password })
+      });
+      if (result.verificationRequired) {
+        pendingPhoneVerification = true;
+        $('account-otp-wrap')?.classList.remove('hidden');
+        $('account-verify-btn')?.classList.remove('hidden');
+        errEl.textContent = 'A verification code was requested. Enter the SMS code to activate your account.';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (!result.session) throw new Error('Authentication succeeded without a session. Check Supabase phone confirmation settings.');
+      const account = { name: result.user?.name || name, phone };
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
-    } catch {}
-    applyAccountHeader(account);
-    switchTab('setup');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+      errEl.classList.add('hidden');
+      applyAccountHeader(account);
+      await loadConfig();
+      switchTab('setup');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (error) { errEl.textContent = error.message; errEl.classList.remove('hidden'); }
   });
 }
 
@@ -1017,10 +1073,15 @@ restoreSavedPermissions();
 bindEvents();
 init3DScrollAndAccount();
 initPwaAndInstallModal();
-loadConfig();
 
 const savedAccount = loadSavedAccount();
-applyAccountHeader(savedAccount);
+apiJson('/api/auth/me').then(({ user }) => {
+  const account = { name: user.name || savedAccount?.name || 'Account', phone: user.phone || savedAccount?.phone || '' };
+  localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
+  applyAccountHeader(account);
+  switchTab('setup');
+  return loadConfig();
+}).catch(() => { localStorage.removeItem(ACCOUNT_STORAGE_KEY); applyAccountHeader(null); });
 
 const initialHash = window.location.hash.replace('#', '');
 if (savedAccount && ['setup', 'live'].includes(initialHash)) {

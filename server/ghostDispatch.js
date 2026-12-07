@@ -17,8 +17,10 @@ function normalizeContactList(list) {
         return {
           name: entry.name || 'Guardian',
           phone: entry.phone || '',
-          whatsapp: entry.whatsapp || entry.phone || '',
-          email: entry.email || ''
+          whatsapp: entry.whatsapp !== undefined ? entry.whatsapp : (entry.phone || ''),
+          email: entry.email || '',
+          smsEnabled: entry.smsEnabled !== false && entry.sms !== false,
+          whatsappEnabled: entry.whatsappEnabled !== false && entry.whatsapp !== ''
         };
       }
       return null;
@@ -39,7 +41,7 @@ function isTwilioWhatsAppConfigured() {
   return Boolean(
     process.env.TWILIO_ACCOUNT_SID &&
     process.env.TWILIO_AUTH_TOKEN &&
-    (process.env.TWILIO_WHATSAPP_FROM || process.env.TWILIO_FROM_NUMBER)
+    process.env.TWILIO_WHATSAPP_FROM
   );
 }
 
@@ -55,7 +57,7 @@ function getDeliveryMode(channel) {
     if (isMetaWhatsAppConfigured()) return 'live_meta_whatsapp';
     if (isTwilioWhatsAppConfigured()) return 'live_twilio_whatsapp';
   }
-  if (isTwilioWhatsAppConfigured()) return 'live_twilio_sms';
+  if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) return 'live_twilio_sms';
   return 'simulated_dispatch';
 }
 
@@ -79,22 +81,31 @@ function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
  * Actually sends WhatsApp messages via Twilio WhatsApp Sandbox/API or Meta Cloud API
  * when credentials are present in environment variables.
  */
-export async function deliverExternalWhatsApp(logs = []) {
-  const whatsappLogs = (logs || []).filter((l) => l.channel === 'whatsapp');
-  if (!whatsappLogs.length) return;
-
+export async function deliverExternalNotifications(logs = []) {
+  const outbound = (logs || []).filter((l) => l.channel === 'whatsapp' || l.channel === 'sms');
+  if (!outbound.length) return;
   const useMeta = isMetaWhatsAppConfigured();
-  const useTwilio = isTwilioWhatsAppConfigured();
-  if (!useMeta && !useTwilio) return;
+  const useTwilioWhatsApp = isTwilioWhatsAppConfigured();
+  const useTwilioSms = Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER);
 
   await Promise.all(
-    whatsappLogs.map(async (entry) => {
+    outbound.map(async (entry) => {
       const toE164 = formatE164(entry.recipient);
-      const bodyText = entry.payload?.message || entry.payload?.body || 'help me now';
-      if (!toE164) return;
+      const bodyText = entry.payload?.message || entry.payload?.body || 'Emergency alert from ResQnet.';
+      if (!toE164) { entry.status = 'FAILED_INVALID_RECIPIENT'; return; }
 
       try {
-        if (useMeta) {
+        if (entry.channel === 'sms' && useTwilioSms) {
+          const sid = process.env.TWILIO_ACCOUNT_SID;
+          const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
+          const form = new URLSearchParams({ From: process.env.TWILIO_FROM_NUMBER, To: toE164, Body: bodyText });
+          const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, { method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+          const result = await res.json().catch(() => ({}));
+          entry.status = res.ok ? 'SENT_SMS_TWILIO' : `TWILIO_HTTP_${res.status}`;
+          entry.providerMessageId = result.sid || null;
+        } else if (entry.channel === 'sms') {
+          entry.status = 'NOT_CONFIGURED_SMS';
+        } else if (useMeta) {
           const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
           const res = await fetch(`https://graph.facebook.com/v19.0/${phoneId}/messages`, {
             method: 'POST',
@@ -110,7 +121,7 @@ export async function deliverExternalWhatsApp(logs = []) {
             })
           });
           entry.status = res.ok ? 'SENT_WHATSAPP_META' : `META_HTTP_${res.status}`;
-        } else if (useTwilio) {
+        } else if (useTwilioWhatsApp) {
           const sid = process.env.TWILIO_ACCOUNT_SID;
           const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
           const rawFrom = process.env.TWILIO_WHATSAPP_FROM || process.env.TWILIO_FROM_NUMBER;
@@ -125,8 +136,10 @@ export async function deliverExternalWhatsApp(logs = []) {
             },
             body: form.toString()
           });
+          const result = await res.json().catch(() => ({}));
           entry.status = res.ok ? 'SENT_WHATSAPP_TWILIO' : `TWILIO_HTTP_${res.status}`;
-        }
+          entry.providerMessageId = result.sid || null;
+        } else { entry.status = 'NOT_CONFIGURED_WHATSAPP'; }
       } catch (err) {
         entry.status = `DISPATCH_ERROR: ${err.message}`;
       }
@@ -154,22 +167,9 @@ export function dispatchForTier(session, config, tier, context = {}) {
   if (tier === 'TIER_1_SILENT_WATCH') {
     const targets = [...circle1, ...circle2];
     for (const contact of targets) {
-      logs.push(
-        createLogEntry({
-          token: session.token,
-          tier,
-          channel: 'whatsapp',
-          recipient: contact.whatsapp || contact.phone || contact.name,
-          reason,
-          payload: {
-            to: contact.whatsapp || contact.phone || contact.name,
-            contactName: contact.name,
-            message: `${helpNowMessage} (Covert session ${session.token.slice(0, 8)} via ${session.source})`,
-            liveLocationUrl,
-            silent: true
-          }
-        })
-      );
+      const alertText = `${helpNowMessage} (ResQnet emergency session ${session.token.slice(0, 8)} via ${session.source})`;
+      if (contact.phone && contact.smsEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'sms',recipient:contact.phone,reason,payload:{to:contact.phone,contactName:contact.name,body:alertText,liveLocationUrl} }));
+      if (contact.whatsapp && contact.whatsappEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'whatsapp',recipient:contact.whatsapp,reason,payload:{to:contact.whatsapp,contactName:contact.name,message:alertText,liveLocationUrl} }));
     }
   } else if (tier === 'TIER_2_ACTIVE_ESCALATION') {
     const targets = [...circle1, ...circle2];
@@ -177,7 +177,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
       ? ` Witness GPS: ${context.witnessGps.lat}, ${context.witnessGps.lng}.`
       : '';
     for (const contact of targets) {
-      if (contact.phone) {
+      if (contact.phone && contact.smsEnabled) {
         logs.push(
           createLogEntry({
             token: session.token,
@@ -194,7 +194,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
           })
         );
       }
-      if (contact.whatsapp || contact.phone) {
+      if ((contact.whatsapp && contact.whatsappEnabled) || (contact.phone && contact.whatsappEnabled)) {
         logs.push(
           createLogEntry({
             token: session.token,
@@ -231,6 +231,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
   } else if (tier === 'TIER_3_CRITICAL') {
     const targets = [...circle1, ...circle2];
     for (const contact of targets) {
+      if (!contact.phone || !contact.smsEnabled) continue;
       logs.push(
         createLogEntry({
           token: session.token,
@@ -258,7 +259,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
           payload: {
             url: securityWebhook,
             method: 'POST',
-            event: 'CHAITANYA_TIER_3_CRITICAL',
+            event: 'RESQNET_TIER_3_CRITICAL',
             token: session.token,
             source: session.source,
             threatScore: session.lastThreatScore,
@@ -291,3 +292,5 @@ export function dispatchForTier(session, config, tier, context = {}) {
   session.dispatches.push(...logs);
   return logs;
 }
+
+export const deliverExternalWhatsApp = deliverExternalNotifications;

@@ -12,10 +12,10 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <!-- Required to restart ChaitanyaWakeService automatically on device reboot -->
+    <!-- Required to restart ResQnetWakeService automatically on device reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
-    <!-- Required to fire silent HTTPS POST /api/arm to Chaitanya backend -->
+    <!-- Required to fire silent HTTPS POST /api/arm to ResQnet backend -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Required for Direct SIM Auto-SMS on wake-phrase match without Twilio/API keys -->
@@ -42,7 +42,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
-        android:theme="@style/Theme.Chaitanya"
+        android:theme="@style/Theme.ResQnet"
         android:usesCleartextTraffic="true">
 
         <activity
@@ -56,7 +56,7 @@
         </activity>
 
         <service
-            android:name=".ChaitanyaWakeService"
+            android:name=".ResQnetWakeService"
             android:enabled="true"
             android:exported="false"
             android:stopWithTask="false"
