@@ -1,4 +1,4 @@
-const CACHE_NAME = 'resqnet-v43';
+const CACHE_NAME = 'resqnet-v44';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -7,8 +7,9 @@ const CORE_ASSETS = [
   '/js/crypto.js',
   '/js/edgeEngine.js',
   '/js/map.js',
-  '/icons/icon-192.svg',
-  '/icons/icon-512.svg',
+  '/icons/logo.png',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
