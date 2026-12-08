@@ -300,26 +300,13 @@ function buildContactsPayload() {
   const circle1 = $('input-circle1')?.value.trim() || '';
   const circle2 = $('input-circle2')?.value.trim() || '';
   return {
-    circle1: circle1 ? [{ name: 'Circle 1', phone: circle1, whatsapp: circle1 }] : [],
-    circle2: circle2 ? [{ name: 'Circle 2', phone: circle2, whatsapp: circle2 }] : [],
+    circle1: circle1 ? [{ name: 'Circle 1', phone: circle1 }] : [],
+    circle2: circle2 ? [{ name: 'Circle 2', phone: circle2 }] : [],
   };
 }
 
-function updateFallbackLinks(messageText) {
-  const primaryRaw = $('input-circle1')?.value.trim() || '';
-  const digits = primaryRaw.replace(/[^\d]/g, '');
-  const encoded = encodeURIComponent(messageText);
-
-  if ($('btn-whatsapp-fallback')) {
-    $('btn-whatsapp-fallback').href = digits
-      ? `https://wa.me/${digits}?text=${encoded}`
-      : `https://wa.me/?text=${encoded}`;
-  }
-  if ($('btn-sms-fallback')) {
-    $('btn-sms-fallback').href = digits
-      ? `sms:${digits}?body=${encoded}`
-      : `sms:?body=${encoded}`;
-  }
+function updateFallbackLinks() {
+  // Manual fallback buttons removed; dispatch happens automatically via server SMS/voice call and Android APK.
 }
 
 // ==================== COVERT ARM & STREAMING ====================
@@ -653,9 +640,9 @@ function formatContactInput(contact) {
     const first = contact[0];
     if (!first) return '';
     if (typeof first === 'string') return first;
-    return first.phone || first.whatsapp || first.email || first.name || '';
+    return first.phone || first.email || first.name || '';
   }
-  return contact.phone || contact.whatsapp || contact.email || contact.name || '';
+  return contact.phone || contact.email || contact.name || '';
 }
 
 async function loadConfig() {

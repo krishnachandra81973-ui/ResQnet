@@ -37,26 +37,7 @@ export function formatE164(raw) {
   return `+${cleaned}`;
 }
 
-function isTwilioWhatsAppConfigured() {
-  return Boolean(
-    process.env.TWILIO_ACCOUNT_SID &&
-    process.env.TWILIO_AUTH_TOKEN &&
-    process.env.TWILIO_WHATSAPP_FROM
-  );
-}
-
-function isMetaWhatsAppConfigured() {
-  return Boolean(
-    process.env.WHATSAPP_CLOUD_TOKEN &&
-    process.env.WHATSAPP_PHONE_NUMBER_ID
-  );
-}
-
 function getDeliveryMode(channel) {
-  if (channel === 'whatsapp') {
-    if (isMetaWhatsAppConfigured()) return 'live_meta_whatsapp';
-    if (isTwilioWhatsAppConfigured()) return 'live_twilio_whatsapp';
-  }
   if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) {
     return channel === 'voice_call' ? 'live_twilio_voice' : 'live_twilio_sms';
   }
@@ -113,11 +94,9 @@ export async function sendTwilioVoiceCall({ to, twiml = DEFAULT_VOICE_TWIML }) {
  */
 export async function deliverExternalNotifications(logs = []) {
   const outbound = (logs || []).filter(
-    (l) => l.channel === 'whatsapp' || l.channel === 'sms' || l.channel === 'voice_call'
+    (l) => l.channel === 'sms' || l.channel === 'voice_call'
   );
   if (!outbound.length) return;
-  const useMeta = isMetaWhatsAppConfigured();
-  const useTwilioWhatsApp = isTwilioWhatsAppConfigured();
   const useTwilioSms = Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER);
 
   await Promise.all(
@@ -146,41 +125,7 @@ export async function deliverExternalNotifications(logs = []) {
           entry.providerMessageId = result.sid || null;
         } else if (entry.channel === 'sms') {
           entry.status = 'NOT_CONFIGURED_SMS';
-        } else if (useMeta) {
-          const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
-          const res = await fetch(`https://graph.facebook.com/v19.0/${phoneId}/messages`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${process.env.WHATSAPP_CLOUD_TOKEN}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              messaging_product: 'whatsapp',
-              to: toE164.replace(/^\+/, ''),
-              type: 'text',
-              text: { body: bodyText }
-            })
-          });
-          entry.status = res.ok ? 'SENT_WHATSAPP_META' : `META_HTTP_${res.status}`;
-        } else if (useTwilioWhatsApp) {
-          const sid = process.env.TWILIO_ACCOUNT_SID;
-          const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
-          const rawFrom = process.env.TWILIO_WHATSAPP_FROM || process.env.TWILIO_FROM_NUMBER;
-          const fromWa = rawFrom.startsWith('whatsapp:') ? rawFrom : `whatsapp:${formatE164(rawFrom)}`;
-          const toWa = `whatsapp:${toE164}`;
-          const form = new URLSearchParams({ From: fromWa, To: toWa, Body: bodyText });
-          const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
-            method: 'POST',
-            headers: {
-              Authorization: `Basic ${auth}`,
-              'Content-Type': 'application/x-www-form-urlencoded'
-            },
-            body: form.toString()
-          });
-          const result = await res.json().catch(() => ({}));
-          entry.status = res.ok ? 'SENT_WHATSAPP_TWILIO' : `TWILIO_HTTP_${res.status}`;
-          entry.providerMessageId = result.sid || null;
-        } else { entry.status = 'NOT_CONFIGURED_WHATSAPP'; }
+        }
       } catch (err) {
         entry.status = `DISPATCH_ERROR: ${err.message}`;
       }
@@ -229,8 +174,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
     const targets = [...circle1, ...circle2];
     for (const contact of targets) {
       const alertText = `${helpNowMessage} (ResQnet emergency session ${session.token.slice(0, 8)} via ${session.source})`;
-      if (contact.phone && contact.smsEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'sms',recipient:contact.phone,reason,payload:{to:contact.phone,contactName:contact.name,body:alertText,liveLocationUrl} }));
-      if (contact.whatsapp && contact.whatsappEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'whatsapp',recipient:contact.whatsapp,reason,payload:{to:contact.whatsapp,contactName:contact.name,message:alertText,liveLocationUrl} }));
+      if (contact.phone && contact.smsEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'sms',recipient:contact.phone,reason,payload:{to:contact.phone,contactName:contact.name,message:alertText,body:alertText,liveLocationUrl} }));
       emitVoiceCallLog(contact);
     }
   } else if (tier === 'TIER_2_ACTIVE_ESCALATION') {
@@ -251,23 +195,6 @@ export function dispatchForTier(session, config, tier, context = {}) {
               to: contact.phone,
               contactName: contact.name,
               body: `ALERT [Tier 2]: ${helpNowMessage}. ${reason}.${witnessNote} Live Guardian Link: ${dashboardUrl}`,
-              liveLocationUrl
-            }
-          })
-        );
-      }
-      if ((contact.whatsapp && contact.whatsappEnabled) || (contact.phone && contact.whatsappEnabled)) {
-        logs.push(
-          createLogEntry({
-            token: session.token,
-            tier,
-            channel: 'whatsapp',
-            recipient: contact.whatsapp || contact.phone,
-            reason,
-            payload: {
-              to: contact.whatsapp || contact.phone,
-              contactName: contact.name,
-              message: `ALERT [Tier 2 - Active Escalation]: ${helpNowMessage}. ${reason}.${witnessNote} Open Guardian Dashboard: ${dashboardUrl}`,
               liveLocationUrl
             }
           })
@@ -340,13 +267,13 @@ export function dispatchForTier(session, config, tier, context = {}) {
         createLogEntry({
           token: session.token,
           tier,
-          channel: 'whatsapp',
-          recipient: contact.whatsapp || contact.phone || contact.name,
+          channel: 'sms',
+          recipient: contact.phone || contact.name,
           reason,
           payload: {
-            to: contact.whatsapp || contact.phone || contact.name,
+            to: contact.phone || contact.name,
             contactName: contact.name,
-            message: `[ResQnet] Session ${session.token.slice(0, 8)} closed (${reason}). Victim marked safe.`
+            body: `[ResQnet] Session ${session.token.slice(0, 8)} closed (${reason}). Victim marked safe.`
           }
         })
       );
@@ -356,5 +283,3 @@ export function dispatchForTier(session, config, tier, context = {}) {
   session.dispatches.push(...logs);
   return logs;
 }
-
-export const deliverExternalWhatsApp = deliverExternalNotifications;
