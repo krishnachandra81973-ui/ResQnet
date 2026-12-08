@@ -1035,6 +1035,8 @@ function init3DScrollAndAccount() {
     accountMode = accountMode === 'register' ? 'login' : 'register';
     $('account-name-wrap')?.classList.toggle('hidden', accountMode === 'login');
     $('account-name').required = accountMode === 'register';
+    $('account-email-wrap')?.classList.toggle('hidden', accountMode === 'login');
+    if ($('account-email')) $('account-email').required = accountMode === 'register';
     $('account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
     $('account-password').minLength = accountMode === 'login' ? 1 : 10;
     $('btn-create-account').textContent = accountMode === 'login' ? 'Sign In' : 'Create Account & Continue';
@@ -1074,6 +1076,7 @@ function init3DScrollAndAccount() {
     try {
       if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('Enter your number in international format, for example +919876543210.');
       if (accountMode === 'register' && (!name || password.length < 10)) throw new Error('Enter your name and a password with at least 10 characters.');
+      if (accountMode === 'register' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid Gmail address for OTP verification.');
       const result = await apiJson(accountMode === 'login' ? '/api/auth/login' : '/api/auth/register', {
         method: 'POST', body: JSON.stringify(accountMode === 'login' ? { phone, password } : { name, email, phone, password })
       });
@@ -1107,18 +1110,19 @@ bindEvents();
 init3DScrollAndAccount();
 initPwaAndInstallModal();
 
+const initialHash = window.location.hash.replace('#', '');
 const savedAccount = loadSavedAccount();
+if (!savedAccount) {
+  switchTab('welcome');
+}
 apiJson('/api/auth/me').then(({ user }) => {
   const account = { name: user.name || savedAccount?.name || 'Account', phone: user.phone || savedAccount?.phone || '' };
   localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
   applyAccountHeader(account);
-  switchTab('setup');
+  switchTab(['setup', 'live'].includes(initialHash) ? initialHash : 'setup');
   return loadConfig();
-}).catch(() => { localStorage.removeItem(ACCOUNT_STORAGE_KEY); applyAccountHeader(null); });
-
-const initialHash = window.location.hash.replace('#', '');
-if (savedAccount && ['setup', 'live'].includes(initialHash)) {
-  switchTab(initialHash);
-} else {
-  switchTab(savedAccount ? 'setup' : 'welcome');
-}
+}).catch(() => {
+  localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+  applyAccountHeader(null);
+  switchTab('welcome');
+});

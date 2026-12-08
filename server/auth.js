@@ -142,7 +142,10 @@ router.post('/register', async (req, res, next) => {
     const { name, fullName: bodyFullName, phone, email, password } = req.body || {};
     const e164Phone = formatE164(phone);
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-    if (isGmailOtpConfigured() && cleanEmail) {
+    if (isGmailOtpConfigured()) {
+      if (!cleanEmail) {
+        return res.status(400).json({ ok: false, error: 'Gmail address is required for OTP verification.' });
+      }
       const resolvedName = (bodyFullName ?? name ?? '').trim() || 'ResQnet User';
       if (!e164Phone || typeof password !== 'string' || password.length < 10 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         return res.status(400).json({ ok: false, error: 'Enter your name, valid Gmail, phone (+91XXXXXXXXXX), and a 10+ character password.' });
