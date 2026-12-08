@@ -242,7 +242,7 @@ router.post('/register', async (req, res, next) => {
       return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 6 characters.' });
     }
     const fullName = resolvedSupabaseName;
-    await supabaseAdminCreateUser({ phone, password, fullName });
+    await supabaseAdminCreateUser({ phone, email: cleanEmail || undefined, password, fullName });
     const result = await supabaseAuth('token?grant_type=password', { phone, password });
     if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
       return res.status(401).json({ ok: false, error: 'Account created, but automatic sign-in failed.' });

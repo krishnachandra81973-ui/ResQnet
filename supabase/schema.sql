@@ -2,9 +2,10 @@
 create extension if not exists pgcrypto;
 create table if not exists public.profiles (
  id uuid primary key references auth.users(id) on delete cascade,
- full_name text not null default '', phone text unique,
+ full_name text not null default '', phone text unique, email text,
  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
+alter table public.profiles add column if not exists email text;
 create table if not exists public.emergency_contacts (
  id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade,
  name text not null, phone text not null,
@@ -35,12 +36,12 @@ create table if not exists public.notification_attempts (
 );
 create or replace function public.handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
 begin
- insert into public.profiles (id, full_name, phone) values (new.id, coalesce(new.raw_user_meta_data->>'full_name',''), new.phone)
- on conflict (id) do update set full_name=excluded.full_name, phone=excluded.phone, updated_at=now();
+ insert into public.profiles (id, full_name, phone, email) values (new.id, coalesce(new.raw_user_meta_data->>'full_name',''), new.phone, new.email)
+ on conflict (id) do update set full_name=excluded.full_name, phone=excluded.phone, email=excluded.email, updated_at=now();
  return new;
 end; $$;
 drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created after insert or update of phone on auth.users for each row execute procedure public.handle_new_user();
+create trigger on_auth_user_created after insert or update of phone, email on auth.users for each row execute procedure public.handle_new_user();
 alter table public.profiles enable row level security;
 alter table public.emergency_contacts enable row level security;
 alter table public.sos_sessions enable row level security;
