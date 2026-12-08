@@ -159,14 +159,15 @@ function startRealGpsWatcher() {
   } catch {}
 }
 
-function getCurrentPositionOrFallback() {
+function getCurrentPositionOrFallback(maxWaitMs = 1500) {
   return new Promise((resolve) => {
     // Never add random jitter when real GPS is already known
-    if (state.lastRealGps) {
+    const cached = state.latestPosition || state.lastRealGps;
+    if (cached) {
       resolve({
-        lat: state.lastRealGps.lat,
-        lng: state.lastRealGps.lng,
-        accuracy: state.lastRealGps.accuracy || 10,
+        lat: cached.lat,
+        lng: cached.lng,
+        accuracy: cached.accuracy || 10,
         timestamp: new Date().toISOString(),
       });
       return;
@@ -190,7 +191,7 @@ function getCurrentPositionOrFallback() {
         settled = true;
         resolve(fallback());
       }
-    }, 2000);
+    }, maxWaitMs);
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -212,7 +213,7 @@ function getCurrentPositionOrFallback() {
         clearTimeout(timer);
         resolve(fallback());
       },
-      { enableHighAccuracy: true, timeout: 1800, maximumAge: 5000 }
+      { enableHighAccuracy: true, timeout: Math.max(500, maxWaitMs - 200), maximumAge: 5000 }
     );
   });
 }
@@ -288,11 +289,21 @@ const edgeEngine = new EdgeEngine({
         $('voice-shield-status').textContent = 'Silent E2EE Armed';
         $('voice-shield-status').className = 'font-mono font-semibold text-rose-200';
       } else if (stats.isListening) {
+        const speechStatus = stats.speechStatus || 'Mic ready';
+        const isSpeechError = speechStatus.startsWith('Speech Error:') || speechStatus.startsWith('unsupported');
         const heard = stats.lastTranscript?.trim()
-          ? ` — "${stats.lastTranscript.trim()}"`
+          ? ` — Heard: "${stats.lastTranscript.trim()}"`
           : '';
-        $('voice-shield-status').textContent = `Listening (Live Mic)${heard}`;
-        $('voice-shield-status').className = 'font-mono font-semibold text-emerald-300';
+        if (isSpeechError) {
+          $('voice-shield-status').textContent = `${speechStatus}${heard}`;
+          $('voice-shield-status').className = 'font-mono font-semibold text-rose-200';
+        } else {
+          $('voice-shield-status').textContent = `Listening (Live Mic) — ${speechStatus}${heard}`;
+          $('voice-shield-status').className = 'font-mono font-semibold text-emerald-300';
+        }
+      } else if (stats.speechStatus && stats.speechStatus !== 'Standby') {
+        $('voice-shield-status').textContent = stats.speechStatus;
+        $('voice-shield-status').className = 'font-mono font-semibold text-rose-200';
       } else {
         $('voice-shield-status').textContent = 'Standby';
         $('voice-shield-status').className = 'font-mono font-semibold text-rose-200';
@@ -342,14 +353,37 @@ function updateFallbackLinks() {
   // Manual fallback buttons removed; dispatch happens automatically via server SMS/voice call and Android APK.
 }
 
+function formatDispatchStatusNote(dispatches) {
+  if (!Array.isArray(dispatches) || !dispatches.length) return '';
+  if (dispatches.some((d) => d.status === 'SENT_SMS_TWILIO' || d.status === 'SENT_VOICE_CALL_TWILIO')) {
+    return 'Live Twilio SMS/Call dispatched';
+  }
+  if (dispatches.some((d) => d.status === 'NOT_CONFIGURED_SMS' || d.status === 'NOT_CONFIGURED_VOICE_CALL')) {
+    return 'SMS/Call simulated (set TWILIO_* env vars on Vercel or use ResQnet.apk for SIM SMS)';
+  }
+  return '';
+}
+
 // ==================== COVERT ARM & STREAMING ====================
 async function triggerSilentArm(source, threatScore, signals) {
   if (state.isArmed && state.token) return state.token;
 
   try {
-    const gps = await getCurrentPositionOrFallback();
+    const gps = await getCurrentPositionOrFallback(1500);
     const wakePhrase = $('input-wake-phrase')?.value.trim() || edgeEngine.wakePhrase;
     const contacts = buildContactsPayload();
+
+    // Trigger Android APK native SIM SMS bridge if running inside WebView
+    try {
+      const nativePayload = JSON.stringify({ source, wakePhrase, contacts, location: gps, threatScore });
+      if (typeof window.ChaitanyaNative?.triggerSosNow === 'function') {
+        window.ChaitanyaNative.triggerSosNow(nativePayload);
+      } else if (typeof window.ResQnetNative?.triggerSosNow === 'function') {
+        window.ResQnetNative.triggerSosNow(nativePayload);
+      } else if (typeof window.ResQnetNative?.triggerSos === 'function') {
+        window.ResQnetNative.triggerSos(nativePayload);
+      }
+    } catch (_) {}
 
     // 1. Silent arming call passing contacts + wakePhrase + exact location (stateless Vercel safe)
     const res = await apiJson('/api/arm', {
@@ -373,9 +407,15 @@ async function triggerSilentArm(source, threatScore, signals) {
     }
 
     const mapsUrl = `https://www.google.com/maps?q=${gps.lat},${gps.lng}`;
-    const emergencyMsg = `help me now — Live Location: ${mapsUrl}`;
+    const dispatchNote = formatDispatchStatusNote(res.dispatches);
+    const emergencyMsg = dispatchNote
+      ? `help me now — Live Location: ${mapsUrl} | ${dispatchNote}`
+      : `help me now — Live Location: ${mapsUrl}`;
     if ($('sent-emergency-message')) {
       $('sent-emergency-message').textContent = emergencyMsg;
+    }
+    if (Array.isArray(res.dispatches) && res.dispatches.length) {
+      renderDispatchFeed(res.dispatches);
     }
     updateFallbackLinks(emergencyMsg);
     updateGpsReadouts(gps);
@@ -633,9 +673,10 @@ function updateTierUI(tier) {
 
 function renderDispatchFeed(dispatches) {
   const latestMsg = dispatches.find((d) => d.payload?.message)?.payload?.message;
+  const statusNote = formatDispatchStatusNote(dispatches);
   if (latestMsg) {
     if ($('sent-emergency-message')) {
-      $('sent-emergency-message').textContent = latestMsg;
+      $('sent-emergency-message').textContent = statusNote ? `${latestMsg} | ${statusNote}` : latestMsg;
     }
     updateFallbackLinks(latestMsg);
   }
@@ -645,10 +686,19 @@ function renderDispatchFeed(dispatches) {
         .slice()
         .reverse()
         .map((d) => {
-          const msg = d.payload?.message || d.summary || d.tier || '';
+          const msg = d.payload?.message || d.payload?.body || d.summary || d.tier || '';
           const locUrl = d.payload?.liveLocationUrl;
-          const isLiveTwilio = d.deliveryMode === 'live_twilio_sms';
-          const modeLabel = isLiveTwilio ? 'Live Twilio SMS' : 'Simulated Ghost Dispatch';
+          const isLiveTwilio =
+            d.status === 'SENT_SMS_TWILIO' ||
+            d.status === 'SENT_VOICE_CALL_TWILIO' ||
+            d.deliveryMode === 'live_twilio_sms';
+          const isNotConfigured =
+            d.status === 'NOT_CONFIGURED_SMS' || d.status === 'NOT_CONFIGURED_VOICE_CALL';
+          const modeLabel = isLiveTwilio
+            ? `Live Twilio (${d.status || 'SENT'})`
+            : isNotConfigured
+              ? 'SMS/Call simulated (set TWILIO_* env vars on Vercel or use ResQnet.apk for SIM SMS)'
+              : 'Simulated Ghost Dispatch';
           const modeClass = isLiveTwilio
             ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
             : 'bg-amber-100 text-amber-900 border-amber-300';

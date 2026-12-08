@@ -20,6 +20,8 @@ export class EdgeEngine {
     this.phraseMatched = false;
     this.threatScore = 0;
     this.lastTranscript = '';
+    this.speechStatus = 'Standby';
+    this.lastSpeechError = null;
 
     // Internals
     this.recognition = null;
@@ -81,6 +83,8 @@ export class EdgeEngine {
 
   stop() {
     this.isListening = false;
+    this.speechStatus = 'Standby';
+    this.lastSpeechError = null;
     if (this.recRestartTimer) {
       clearTimeout(this.recRestartTimer);
       this.recRestartTimer = null;
@@ -121,52 +125,85 @@ export class EdgeEngine {
   startSpeechRecognition() {
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
+    if (!SpeechRecognition) {
+      this.speechStatus = 'Speech Error: unsupported (SpeechRecognition unavailable)';
+      this.emitUpdate();
+      return;
+    }
 
     try {
       const rec = new SpeechRecognition();
       rec.continuous = true;
       rec.interimResults = true;
       rec.lang = 'en-IN';
+      this.lastSpeechError = null;
+
+      rec.onstart = () => {
+        if (!this.isListening || this.recognition !== rec) return;
+        this.lastSpeechError = null;
+        this.speechStatus = 'Mic ready';
+        this.emitUpdate();
+      };
 
       rec.onresult = (event) => {
         let transcript = '';
+        let matchedTranscript = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript + ' ';
+          const chunk = event.results[i]?.[0]?.transcript || '';
+          transcript += chunk + ' ';
+          if (!matchedTranscript && this.matchesWakePhrase(chunk)) {
+            matchedTranscript = chunk.trim();
+          }
         }
         transcript = transcript.trim();
-        this.lastTranscript = transcript;
-        if (this.matchesWakePhrase(transcript)) {
-          this.triggerWakePhrase(transcript, 'speech_recognition');
+        if (transcript) {
+          this.lastTranscript = transcript;
+          this.lastSpeechError = null;
+          this.speechStatus = 'Mic ready';
+        }
+        if (matchedTranscript || this.matchesWakePhrase(transcript)) {
+          this.triggerWakePhrase(matchedTranscript || transcript, 'speech_recognition');
         } else {
           this.emitUpdate();
         }
       };
 
-      rec.onerror = () => {
-        // Ignore mic permission errors in headless/demo environments
+      rec.onerror = (event) => {
+        const errCode = event?.error || 'unknown';
+        if (errCode === 'aborted' && !this.isListening) return;
+        this.lastSpeechError = errCode;
+        const friendlyMap = {
+          'not-allowed': 'not-allowed (mic permission denied)',
+          'service-not-allowed': 'service-not-allowed (mic blocked)',
+          network: 'network (speech service unreachable)',
+          'audio-capture': 'audio-capture (no microphone found)',
+          'no-speech': 'no-speech (waiting for voice...)',
+        };
+        this.speechStatus = `Speech Error: ${friendlyMap[errCode] || errCode}`;
+        this.emitUpdate();
       };
 
       rec.onend = () => {
-        if (this.isListening && this.recognition === rec) {
-          if (this.recRestartTimer) clearTimeout(this.recRestartTimer);
-          this.recRestartTimer = setTimeout(() => {
-            this.recRestartTimer = null;
-            if (!this.isListening || this.recognition !== rec) return;
-            try {
-              rec.start();
-            } catch (_) {
-              this.recognition = null;
-              this.startSpeechRecognition();
-            }
-          }, 250);
-        }
+        if (!this.isListening || this.recognition !== rec) return;
+        if (this.recRestartTimer) clearTimeout(this.recRestartTimer);
+        const delay =
+          this.lastSpeechError === 'not-allowed' || this.lastSpeechError === 'service-not-allowed'
+            ? 1500
+            : 250;
+        this.recRestartTimer = setTimeout(() => {
+          this.recRestartTimer = null;
+          if (!this.isListening || this.recognition !== rec) return;
+          this.recognition = null;
+          this.startSpeechRecognition();
+        }, delay);
       };
 
-      rec.start();
       this.recognition = rec;
-    } catch (_) {
-      // SpeechRecognition not available or blocked
+      rec.start();
+    } catch (err) {
+      this.recognition = null;
+      this.speechStatus = `Speech Error: ${err?.message || 'failed to start'}`;
+      this.emitUpdate();
     }
   }
 
@@ -227,10 +264,10 @@ export class EdgeEngine {
     if (!normTarget) return false;
     if (normTranscript.includes(normTarget)) return true;
 
-    // Fuzzy token overlap (>= 70% of wake-phrase words present)
+    // Fuzzy token overlap (>= 60% of wake-phrase words present)
     const targetWords = normTarget.split(/\s+/).filter(Boolean);
     const hitCount = targetWords.filter((w) => normTranscript.includes(w)).length;
-    return targetWords.length >= 2 && hitCount / targetWords.length >= 0.7;
+    return targetWords.length >= 2 && hitCount / targetWords.length >= 0.6;
   }
 
   /**
@@ -315,6 +352,7 @@ export class EdgeEngine {
       threatScore: this.threatScore,
       bytesUploaded: this.bytesUploaded,
       lastTranscript: this.lastTranscript,
+      speechStatus: this.speechStatus,
       wakePhrase: this.wakePhrase,
     });
   }

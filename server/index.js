@@ -12,9 +12,13 @@ const __dirname = path.dirname(__filename);
 
 export function createApp(options = {}) {
   const app = express();
+  const pendingDispatchPromises = new Set();
   const engine = createEscalationEngine({ ...options, onDispatch: (dispatches) => {
     // Each callback receives only the newly-created records, including timer/BLE paths.
-    void deliverExternalNotifications(dispatches);
+    const deliveryPromise = deliverExternalNotifications(dispatches)
+      .catch(() => {})
+      .finally(() => pendingDispatchPromises.delete(deliveryPromise));
+    pendingDispatchPromises.add(deliveryPromise);
     if (typeof options.onDispatch === 'function') options.onDispatch(dispatches);
   } });
   const publicDir = options.publicDir || path.resolve(__dirname, '../public');
@@ -91,6 +95,9 @@ export function createApp(options = {}) {
     try {
       const contacts = await readUserContacts(req.user.id);
       const result = engine.armSession({ ...(req.body || {}), contacts });
+      if (pendingDispatchPromises.size) {
+        await Promise.all([...pendingDispatchPromises]);
+      }
       const loc = req.body?.location || {};
       if (!useMemoryStore) {
         const { error: saveError } = await getSupabaseAdmin().from('sos_sessions').insert({ token:result.token,user_id:req.user.id,source:req.body?.source || 'passive_fusion',latitude:Number.isFinite(Number(loc.lat))?Number(loc.lat):null,longitude:Number.isFinite(Number(loc.lng))?Number(loc.lng):null,accuracy_m:Number.isFinite(Number(loc.accuracy))?Number(loc.accuracy):null,last_heartbeat_at:new Date().toISOString(),next_deadline_at:new Date(Date.now()+Number(process.env.HEARTBEAT_INTERVAL_MS||15000)*2).toISOString() });
