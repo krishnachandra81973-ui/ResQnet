@@ -367,17 +367,13 @@ router.post('/login', async (req, res, next) => {
           }
         }
       }
-      let user;
-      if (existing) {
-        if (!verifyPassword(password, existing.passwordHash)) {
-          return res.status(401).json({ ok: false, error: 'Invalid credentials.' });
-        }
-        user = { id: existing.id, name: existing.name, fullName: existing.fullName, phone: existing.phone, ...(existing.email ? { email: existing.email } : {}) };
-      } else {
-        const key = e164Phone || cleanEmail;
-        user = { id: fallbackUserId(key), name: 'ResQnet User', fullName: 'ResQnet User', ...(e164Phone ? { phone: e164Phone } : {}), ...(cleanEmail ? { email: cleanEmail } : {}) };
-        fallbackUsers.set(key, { ...user, passwordHash: hashPassword(password) });
+      if (!existing) {
+        return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
       }
+      if (!verifyPassword(password, existing.passwordHash)) {
+        return res.status(401).json({ ok: false, error: 'Invalid credentials.' });
+      }
+      const user = { id: existing.id, name: existing.name, fullName: existing.fullName, phone: existing.phone, ...(existing.email ? { email: existing.email } : {}) };
       const session = buildFallbackSession(user);
       setAuthCookies(res, session);
       return res.json({
@@ -414,8 +410,12 @@ router.post('/login', async (req, res, next) => {
         }
       }
       if (!loginEmail) {
-        return res.status(400).json({ ok: false, error: 'Please enter your registered Gmail address to sign in.' });
+        return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
       }
+    }
+    const existsInSupabase = await checkUserAlreadyRegistered({ phone: e164Phone, email: loginEmail });
+    if (!existsInSupabase) {
+      return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
     }
     const result = await supabaseAuth('token?grant_type=password', { email: loginEmail, password });
     if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {

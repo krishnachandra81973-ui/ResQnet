@@ -1051,6 +1051,7 @@ function init3DScrollAndAccount() {
     if ($('account-email')) $('account-email').required = accountMode === 'register';
     $('account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
     $('account-password').minLength = accountMode === 'login' ? 1 : 6;
+    $('account-password').placeholder = accountMode === 'login' ? 'Enter password' : 'Create a 6+ character password';
     $('btn-create-account').textContent = accountMode === 'login' ? 'Sign In' : 'Create Account & Continue';
     modeToggle.textContent = accountMode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in';
     resetOtpUi();
