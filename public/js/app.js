@@ -78,12 +78,12 @@ async function apiJson(url, options = {}) {
     ...options,
   });
   let res = await request();
-  if (res.status === 401 && !['/api/auth/login','/api/auth/register','/api/auth/verify-email','/api/auth/resend-email','/api/auth/refresh','/api/auth/logout'].includes(url)) {
+  if (res.status === 401 && !['/api/auth/login','/api/auth/register','/api/auth/verify-email','/api/auth/resend-email','/api/auth/forgot-password','/api/auth/reset-password','/api/auth/refresh','/api/auth/logout'].includes(url)) {
     const refresh = await fetch(apiUrl('/api/auth/refresh'), { method: 'POST', credentials: 'include' });
     if (refresh.ok) res = await request();
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { data, status: res.status });
   return data;
 }
 
@@ -1031,9 +1031,22 @@ function init3DScrollAndAccount() {
 
   const modeToggle = $('account-mode-toggle');
   let pendingEmailOtpToken = '';
+  let pendingResetOtpToken = '';
   let authInFlight = false;
   let verifyInFlight = false;
   let resendInFlight = false;
+  let forgotInFlight = false;
+  let resetInFlight = false;
+
+  const resetForgotUi = () => {
+    pendingResetOtpToken = '';
+    $('account-forgot-btn')?.classList.add('hidden');
+    $('account-reset-wrap')?.classList.add('hidden');
+    $('account-password-wrap')?.classList.remove('hidden');
+    if ($('account-password')) $('account-password').required = true;
+    if ($('account-reset-otp')) $('account-reset-otp').value = '';
+    if ($('account-new-password')) $('account-new-password').value = '';
+  };
 
   const resetOtpUi = () => {
     pendingEmailOtpToken = '';
@@ -1041,6 +1054,7 @@ function init3DScrollAndAccount() {
     $('account-verify-btn')?.classList.add('hidden');
     $('account-resend-btn')?.classList.add('hidden');
     $('btn-create-account')?.classList.remove('hidden');
+    resetForgotUi();
   };
 
   modeToggle?.addEventListener('click', () => {
@@ -1140,6 +1154,93 @@ function init3DScrollAndAccount() {
     }
   });
 
+  $('account-forgot-btn')?.addEventListener('click', async () => {
+    if (forgotInFlight) return;
+    const errEl = $('account-error');
+    const forgotBtn = $('account-forgot-btn');
+    const email = $('account-email')?.value.trim() || '';
+    const rawPhone = $('account-phone')?.value.trim() || '';
+    const phone = rawPhone ? normalizePhoneInput(rawPhone) : '';
+    if (!email && !phone) {
+      errEl.textContent = 'Enter your registered Gmail or phone number first.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    forgotInFlight = true;
+    if (forgotBtn) {
+      forgotBtn.disabled = true;
+      forgotBtn.textContent = 'Sending OTP...';
+    }
+    try {
+      const res = await apiJson('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email, phone })
+      });
+      pendingResetOtpToken = res.otpToken || '';
+      $('btn-create-account')?.classList.add('hidden');
+      $('account-password-wrap')?.classList.add('hidden');
+      if ($('account-password')) $('account-password').required = false;
+      forgotBtn?.classList.add('hidden');
+      $('account-reset-wrap')?.classList.remove('hidden');
+      errEl.textContent = res.message || 'Password reset OTP sent to your Gmail.';
+      errEl.classList.remove('hidden');
+      $('account-reset-otp')?.focus();
+    } catch (error) {
+      errEl.textContent = error.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      forgotInFlight = false;
+      if (forgotBtn) {
+        forgotBtn.disabled = false;
+        forgotBtn.textContent = 'Forgot Password?';
+      }
+    }
+  });
+
+  $('account-reset-submit-btn')?.addEventListener('click', async () => {
+    if (resetInFlight) return;
+    const errEl = $('account-error');
+    const resetBtn = $('account-reset-submit-btn');
+    const otp = $('account-reset-otp')?.value.trim() || '';
+    const newPassword = $('account-new-password')?.value || '';
+    if (!pendingResetOtpToken) {
+      errEl.textContent = 'Reset OTP session expired. Please click Forgot Password? again.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    if (!otp || newPassword.length < 6) {
+      errEl.textContent = 'Enter the 6-digit OTP and a new password of at least 6 characters.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    resetInFlight = true;
+    if (resetBtn) {
+      resetBtn.disabled = true;
+      resetBtn.textContent = 'Saving...';
+    }
+    try {
+      await apiJson('/api/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ otpToken: pendingResetOtpToken, otp, newPassword })
+      });
+      resetOtpUi();
+      if ($('account-password')) $('account-password').value = '';
+      if (accountMode !== 'login') modeToggle?.click();
+      errEl.textContent = 'Password updated! Please sign in with your new password.';
+      errEl.classList.remove('hidden');
+      $('account-password')?.focus();
+    } catch (error) {
+      errEl.textContent = error.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      resetInFlight = false;
+      if (resetBtn) {
+        resetBtn.disabled = false;
+        resetBtn.textContent = 'Save New Password';
+      }
+    }
+  });
+
   $('account-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (pendingEmailOtpToken && !$('account-otp-wrap')?.classList.contains('hidden')) {
@@ -1195,6 +1296,9 @@ function init3DScrollAndAccount() {
         errEl.textContent = 'You are already registered. Please sign in.';
       } else {
         errEl.textContent = error.message;
+        if (accountMode === 'login' && (error.data?.invalidPassword || /incorrect password|invalid credentials|invalid login credentials/i.test(error.message || ''))) {
+          $('account-forgot-btn')?.classList.remove('hidden');
+        }
       }
       errEl.classList.remove('hidden');
     }

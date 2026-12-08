@@ -352,7 +352,7 @@ router.post('/login', async (req, res, next) => {
       ? email.trim().toLowerCase()
       : (typeof identifier === 'string' && identifier.includes('@') ? identifier.trim().toLowerCase() : (typeof phone === 'string' && phone.includes('@') ? phone.trim().toLowerCase() : ''));
     const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : '';
-    const e164Phone = cleanEmail ? '' : formatE164(phone || identifier);
+    const e164Phone = formatE164(phone) || (!cleanEmail ? formatE164(identifier) : '');
 
     if (!isSupabaseConfigured()) {
       if ((!e164Phone && !cleanEmail) || typeof password !== 'string' || password.length < 6) {
@@ -371,7 +371,7 @@ router.post('/login', async (req, res, next) => {
         return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
       }
       if (!verifyPassword(password, existing.passwordHash)) {
-        return res.status(401).json({ ok: false, error: 'Invalid credentials.' });
+        return res.status(401).json({ ok: false, invalidPassword: true, error: 'Incorrect password. Please try again or click Forgot Password.' });
       }
       const user = { id: existing.id, name: existing.name, fullName: existing.fullName, phone: existing.phone, ...(existing.email ? { email: existing.email } : {}) };
       const session = buildFallbackSession(user);
@@ -387,8 +387,8 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({ ok: false, error: 'Enter your Gmail or phone (+91XXXXXXXXXX) and password.' });
     }
     let loginEmail = cleanEmail;
+    const { url, key } = getSupabaseAdmin();
     if (!loginEmail && e164Phone) {
-      const { url, key } = getSupabaseAdmin();
       const digits = e164Phone.replace(/[^\d]/g, '');
       const orParam = encodeURIComponent(`(phone.eq.${digits},phone.eq.${e164Phone})`);
       const profRes = await fetch(`${url}/rest/v1/profiles?or=${orParam}&select=email&limit=1`, {
@@ -413,19 +413,181 @@ router.post('/login', async (req, res, next) => {
         return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
       }
     }
+    if (cleanEmail && e164Phone) {
+      const digits = e164Phone.replace(/[^\d]/g, '');
+      const adminRes = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=200`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` }
+      }).catch(() => null);
+      if (adminRes?.ok) {
+        const adminData = await adminRes.json().catch(() => ({}));
+        const found = (adminData.users || []).find((u) => String(u.email || '').toLowerCase() === cleanEmail);
+        if (!found) {
+          return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
+        }
+        const foundDigits = String(found.phone || '').replace(/[^\d]/g, '');
+        if (foundDigits && foundDigits !== digits) {
+          return res.status(401).json({ ok: false, error: 'Phone number does not match the registered account.' });
+        }
+      }
+    }
     const existsInSupabase = await checkUserAlreadyRegistered({ phone: e164Phone, email: loginEmail });
     if (!existsInSupabase) {
       return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
     }
-    const result = await supabaseAuth('token?grant_type=password', { email: loginEmail, password });
+    let result;
+    try {
+      result = await supabaseAuth('token?grant_type=password', { email: loginEmail, password });
+    } catch (authErr) {
+      if (authErr?.statusCode === 400 || authErr?.statusCode === 401 || /invalid login credentials|invalid credentials/i.test(String(authErr?.message || ''))) {
+        return res.status(401).json({ ok: false, invalidPassword: true, error: 'Incorrect password. Please try again or click Forgot Password.' });
+      }
+      throw authErr;
+    }
     if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
-      return res.status(401).json({ ok: false, error: 'Invalid credentials. Please check your phone/Gmail and password.' });
+      return res.status(401).json({ ok: false, invalidPassword: true, error: 'Incorrect password. Please try again or click Forgot Password.' });
+    }
+    if (e164Phone && result.user?.phone) {
+      const reqDigits = e164Phone.replace(/[^\d]/g, '');
+      const userDigits = String(result.user.phone).replace(/[^\d]/g, '');
+      if (userDigits && reqDigits && userDigits !== reqDigits) {
+        return res.status(401).json({ ok: false, error: 'Phone number does not match the registered account.' });
+      }
     }
     setAuthCookies(res, result.session);
     res.json({
       ok: true,
       session: { expires_at: result.session.expires_at },
       user: { id: result.user.id, phone: result.user.phone, email: result.user.email || cleanEmail || '', name: result.user.user_metadata?.full_name || '' }
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/forgot-password', async (req, res, next) => {
+  try {
+    const { email, phone } = req.body || {};
+    const rawEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : '';
+    const e164Phone = formatE164(phone);
+    const digits = e164Phone.replace(/[^\d]/g, '');
+    if (!cleanEmail && !e164Phone) {
+      return res.status(400).json({ ok: false, error: 'Enter your registered Gmail or phone number.' });
+    }
+
+    let userId = '';
+    let resolvedEmail = cleanEmail;
+    let resolvedPhone = e164Phone;
+
+    if (!isSupabaseConfigured()) {
+      let existing = e164Phone ? fallbackUsers.get(e164Phone) : null;
+      if (!existing && cleanEmail) {
+        for (const candidate of fallbackUsers.values()) {
+          if (String(candidate.email || '').toLowerCase() === cleanEmail) {
+            existing = candidate;
+            break;
+          }
+        }
+      }
+      if (!existing || (cleanEmail && existing.email && String(existing.email).toLowerCase() !== cleanEmail)) {
+        return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
+      }
+      userId = existing.id;
+      resolvedEmail = existing.email || cleanEmail;
+      resolvedPhone = existing.phone || e164Phone;
+    } else {
+      const { url, key } = getSupabaseAdmin();
+      const adminRes = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=200`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` }
+      }).catch(() => null);
+      if (!adminRes?.ok) {
+        return res.status(502).json({ ok: false, error: 'Unable to look up account right now.' });
+      }
+      const adminData = await adminRes.json().catch(() => ({}));
+      const found = (adminData.users || []).find((u) => {
+        const uEmail = String(u.email || '').toLowerCase();
+        const uDigits = String(u.phone || '').replace(/[^\d]/g, '');
+        if (cleanEmail && digits) {
+          return uEmail === cleanEmail && (!uDigits || uDigits === digits);
+        }
+        if (cleanEmail) return uEmail === cleanEmail;
+        return Boolean(digits && uDigits === digits);
+      });
+      if (!found) {
+        return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
+      }
+      userId = found.id;
+      resolvedEmail = found.email || cleanEmail;
+      resolvedPhone = found.phone || e164Phone;
+    }
+
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const otpToken = signEmailOtpChallenge({
+      purpose: 'reset',
+      userId,
+      email: resolvedEmail,
+      phone: resolvedPhone,
+      otp
+    });
+    if (isGmailOtpConfigured() && resolvedEmail) {
+      await sendEmailOtp(resolvedEmail, otp);
+    }
+    return res.status(200).json({
+      ok: true,
+      otpToken,
+      email: resolvedEmail,
+      message: 'Password reset OTP sent to your Gmail.'
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const { otpToken, otp, newPassword } = req.body || {};
+    const entered = String(otp || '').trim();
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ ok: false, error: 'Password must be at least 6 characters.' });
+    }
+    const challenge = verifyEmailOtpChallenge(otpToken);
+    if (!challenge || challenge.purpose !== 'reset' || !entered || entered !== challenge.otp) {
+      return res.status(400).json({ ok: false, error: 'Invalid or expired Gmail OTP code.' });
+    }
+
+    if (isSupabaseConfigured()) {
+      const { url, key } = getSupabaseAdmin();
+      const updateRes = await fetch(`${url}/auth/v1/admin/users/${challenge.userId}`, {
+        method: 'PUT',
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ password: newPassword })
+      });
+      const updateData = await updateRes.json().catch(() => ({}));
+      if (!updateRes.ok) {
+        const err = new Error(updateData.msg || updateData.message || updateData.error_description || updateData.error || 'Failed to update password.');
+        err.statusCode = updateRes.status;
+        throw err;
+      }
+    } else {
+      let existing = challenge.phone ? fallbackUsers.get(challenge.phone) : null;
+      if (!existing) {
+        for (const candidate of fallbackUsers.values()) {
+          if (candidate.id === challenge.userId || (challenge.email && String(candidate.email || '').toLowerCase() === String(challenge.email).toLowerCase())) {
+            existing = candidate;
+            break;
+          }
+        }
+      }
+      if (!existing) {
+        return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
+      }
+      existing.passwordHash = hashPassword(newPassword);
+      fallbackUsers.set(existing.phone || challenge.phone, existing);
+    }
+
+    return res.status(200).json({
+      ok: true,
+      message: 'Password updated successfully. Please sign in.'
     });
   } catch (error) { next(error); }
 });
