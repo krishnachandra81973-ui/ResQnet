@@ -230,6 +230,30 @@ router.post('/verify-email', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.post('/resend-email', async (req, res, next) => {
+  try {
+    const { otpToken } = req.body || {};
+    const challenge = verifyEmailOtpChallenge(otpToken);
+    if (!challenge) {
+      return res.status(400).json({ ok: false, error: 'Invalid or expired Gmail OTP session. Please submit your details again.' });
+    }
+    const newOtp = String(crypto.randomInt(100000, 1000000));
+    const newOtpToken = signEmailOtpChallenge({
+      email: challenge.email,
+      phone: challenge.phone,
+      fullName: challenge.fullName,
+      passwordHash: challenge.passwordHash,
+      otp: newOtp
+    });
+    await sendEmailOtp(challenge.email, newOtp);
+    return res.status(200).json({
+      ok: true,
+      otpToken: newOtpToken,
+      message: `New 6-digit OTP sent to ${challenge.email}.`
+    });
+  } catch (error) { next(error); }
+});
+
 // Resend the signup OTP through Supabase Auth. Supabase enforces provider-side
 // OTP expiry, verification-attempt limits, and SMS rate limits.
 router.post('/resend-phone', async (req, res, next) => {

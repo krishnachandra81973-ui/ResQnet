@@ -1031,6 +1031,20 @@ function init3DScrollAndAccount() {
   });
 
   const modeToggle = $('account-mode-toggle');
+  let pendingEmailOtpToken = '';
+  let authInFlight = false;
+  let verifyInFlight = false;
+  let resendInFlight = false;
+
+  const resetOtpUi = () => {
+    pendingPhoneVerification = false;
+    pendingEmailOtpToken = '';
+    $('account-otp-wrap')?.classList.add('hidden');
+    $('account-verify-btn')?.classList.add('hidden');
+    $('account-resend-btn')?.classList.add('hidden');
+    $('btn-create-account')?.classList.remove('hidden');
+  };
+
   modeToggle?.addEventListener('click', () => {
     accountMode = accountMode === 'register' ? 'login' : 'register';
     $('account-name-wrap')?.classList.toggle('hidden', accountMode === 'login');
@@ -1041,13 +1055,26 @@ function init3DScrollAndAccount() {
     $('account-password').minLength = accountMode === 'login' ? 1 : 10;
     $('btn-create-account').textContent = accountMode === 'login' ? 'Sign In' : 'Create Account & Continue';
     modeToggle.textContent = accountMode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in';
+    resetOtpUi();
     $('account-error')?.classList.add('hidden');
   });
 
-  let pendingEmailOtpToken = '';
+  $('account-otp')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('account-verify-btn')?.click();
+    }
+  });
 
   $('account-verify-btn')?.addEventListener('click', async () => {
+    if (verifyInFlight) return;
     const errEl = $('account-error');
+    const verifyBtn = $('account-verify-btn');
+    verifyInFlight = true;
+    if (verifyBtn) {
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = 'Verifying...';
+    }
     try {
       const phone = normalizePhoneInput($('account-phone').value.trim());
       const code = $('account-otp').value.trim();
@@ -1056,23 +1083,83 @@ function init3DScrollAndAccount() {
         : await apiJson('/api/auth/verify-phone', { method: 'POST', body: JSON.stringify({ phone, code }) });
       const account = { name: result.user.name || $('account-name').value.trim(), phone };
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
-      pendingPhoneVerification = false;
-      pendingEmailOtpToken = '';
-      $('account-otp-wrap')?.classList.add('hidden');
-      $('account-verify-btn')?.classList.add('hidden');
+      resetOtpUi();
+      errEl?.classList.add('hidden');
+      const authModal = $('auth-modal');
+      if (authModal) {
+        authModal.classList.add('hidden');
+        authModal.classList.remove('flex');
+      }
       applyAccountHeader(account);
       await loadConfig();
       switchTab('setup');
-    } catch (error) { errEl.textContent = error.message; errEl.classList.remove('hidden'); }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (error) {
+      errEl.textContent = error.message;
+      errEl.classList.remove('hidden');
+      $('account-resend-btn')?.classList.remove('hidden');
+    } finally {
+      verifyInFlight = false;
+      if (verifyBtn) {
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = 'Verify OTP & Continue';
+      }
+    }
+  });
+
+  $('account-resend-btn')?.addEventListener('click', async () => {
+    if (resendInFlight) return;
+    const errEl = $('account-error');
+    const resendBtn = $('account-resend-btn');
+    if (!pendingEmailOtpToken) {
+      errEl.textContent = 'OTP session expired. Please submit your details again.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    resendInFlight = true;
+    if (resendBtn) {
+      resendBtn.disabled = true;
+      resendBtn.textContent = 'Sending...';
+    }
+    try {
+      const res = await apiJson('/api/auth/resend-email', {
+        method: 'POST',
+        body: JSON.stringify({ otpToken: pendingEmailOtpToken })
+      });
+      pendingEmailOtpToken = res.otpToken || pendingEmailOtpToken;
+      errEl.textContent = 'New OTP sent!';
+      errEl.classList.remove('hidden');
+      $('account-otp')?.focus();
+    } catch (error) {
+      errEl.textContent = error.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      resendInFlight = false;
+      if (resendBtn) {
+        resendBtn.disabled = false;
+        resendBtn.textContent = 'Resend OTP';
+      }
+    }
   });
 
   $('account-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (pendingPhoneVerification || (pendingEmailOtpToken && !$('account-otp-wrap')?.classList.contains('hidden'))) {
+      $('account-verify-btn')?.click();
+      return;
+    }
+    if (authInFlight) return;
     const name = $('account-name')?.value.trim() || '';
     const email = $('account-email')?.value.trim() || '';
     const phone = normalizePhoneInput($('account-phone')?.value.trim() || '');
     const password = $('account-password')?.value || '';
     const errEl = $('account-error');
+    const submitBtn = $('btn-create-account');
+    authInFlight = true;
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = accountMode === 'login' ? 'Signing In...' : 'Sending OTP...';
+    }
     try {
       if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('Enter your number in international format, for example +919876543210.');
       if (accountMode === 'register' && (!name || password.length < 10)) throw new Error('Enter your name and a password with at least 10 characters.');
@@ -1083,21 +1170,36 @@ function init3DScrollAndAccount() {
       if (result.verificationRequired) {
         pendingPhoneVerification = true;
         pendingEmailOtpToken = result.otpToken || '';
+        $('btn-create-account')?.classList.add('hidden');
         $('account-otp-wrap')?.classList.remove('hidden');
         $('account-verify-btn')?.classList.remove('hidden');
+        $('account-resend-btn')?.classList.add('hidden');
         errEl.textContent = result.message || 'A verification code was requested. Enter the OTP code to activate your account.';
         errEl.classList.remove('hidden');
+        $('account-otp')?.focus();
         return;
       }
       if (!result.session) throw new Error('Authentication succeeded without a session. Check Supabase phone confirmation settings.');
       const account = { name: result.user?.name || name, phone };
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
       errEl.classList.add('hidden');
+      const authModal = $('auth-modal');
+      if (authModal) {
+        authModal.classList.add('hidden');
+        authModal.classList.remove('flex');
+      }
       applyAccountHeader(account);
       await loadConfig();
       switchTab('setup');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (error) { errEl.textContent = error.message; errEl.classList.remove('hidden'); }
+    finally {
+      authInFlight = false;
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = accountMode === 'login' ? 'Sign In' : 'Create Account & Continue';
+      }
+    }
   });
 }
 
