@@ -13,7 +13,6 @@ const API_BASE = String(window.RESQNET_API_BASE || '').replace(/\/$/, '');
 const apiUrl = (path) => `${API_BASE}${path}`;
 const ACCOUNT_STORAGE_KEY = 'resqnet_account';
 let accountMode = 'register';
-let pendingPhoneVerification = false;
 
 // ==================== STATE ====================
 const state = {
@@ -79,7 +78,7 @@ async function apiJson(url, options = {}) {
     ...options,
   });
   let res = await request();
-  if (res.status === 401 && !['/api/auth/login','/api/auth/register','/api/auth/verify-phone','/api/auth/refresh','/api/auth/logout'].includes(url)) {
+  if (res.status === 401 && !['/api/auth/login','/api/auth/register','/api/auth/verify-email','/api/auth/resend-email','/api/auth/refresh','/api/auth/logout'].includes(url)) {
     const refresh = await fetch(apiUrl('/api/auth/refresh'), { method: 'POST', credentials: 'include' });
     if (refresh.ok) res = await request();
   }
@@ -1037,7 +1036,6 @@ function init3DScrollAndAccount() {
   let resendInFlight = false;
 
   const resetOtpUi = () => {
-    pendingPhoneVerification = false;
     pendingEmailOtpToken = '';
     $('account-otp-wrap')?.classList.add('hidden');
     $('account-verify-btn')?.classList.add('hidden');
@@ -1078,9 +1076,8 @@ function init3DScrollAndAccount() {
     try {
       const phone = normalizePhoneInput($('account-phone').value.trim());
       const code = $('account-otp').value.trim();
-      const result = pendingEmailOtpToken
-        ? await apiJson('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ otpToken: pendingEmailOtpToken, otp: code }) })
-        : await apiJson('/api/auth/verify-phone', { method: 'POST', body: JSON.stringify({ phone, code }) });
+      if (!pendingEmailOtpToken) throw new Error('Gmail OTP session expired. Please submit your details again.');
+      const result = await apiJson('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ otpToken: pendingEmailOtpToken, otp: code }) });
       const account = { name: result.user.name || $('account-name').value.trim(), phone };
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
       resetOtpUi();
@@ -1144,7 +1141,7 @@ function init3DScrollAndAccount() {
 
   $('account-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (pendingPhoneVerification || (pendingEmailOtpToken && !$('account-otp-wrap')?.classList.contains('hidden'))) {
+    if (pendingEmailOtpToken && !$('account-otp-wrap')?.classList.contains('hidden')) {
       $('account-verify-btn')?.click();
       return;
     }
@@ -1168,18 +1165,17 @@ function init3DScrollAndAccount() {
         method: 'POST', body: JSON.stringify(accountMode === 'login' ? { phone, password } : { name, email, phone, password })
       });
       if (result.verificationRequired) {
-        pendingPhoneVerification = true;
         pendingEmailOtpToken = result.otpToken || '';
         $('btn-create-account')?.classList.add('hidden');
         $('account-otp-wrap')?.classList.remove('hidden');
         $('account-verify-btn')?.classList.remove('hidden');
         $('account-resend-btn')?.classList.add('hidden');
-        errEl.textContent = result.message || 'A verification code was requested. Enter the OTP code to activate your account.';
+        errEl.textContent = result.message || '6-digit OTP sent to your Gmail. Enter the code to activate your account.';
         errEl.classList.remove('hidden');
         $('account-otp')?.focus();
         return;
       }
-      if (!result.session) throw new Error('Authentication succeeded without a session. Check Supabase phone confirmation settings.');
+      if (!result.session) throw new Error('Authentication succeeded without a session.');
       const account = { name: result.user?.name || name, phone };
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
       errEl.classList.add('hidden');

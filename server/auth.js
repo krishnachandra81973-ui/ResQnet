@@ -77,12 +77,22 @@ async function supabaseAuth(path, body) {
   return data;
 }
 
-async function supabaseAdminCreateUser({ phone, password, fullName }) {
+async function supabaseAdminCreateUser({ phone, email, password, fullName }) {
   const { url, key } = getSupabaseAdmin();
+  const payload = {
+    phone,
+    password,
+    phone_confirm: true,
+    user_metadata: { full_name: fullName }
+  };
+  if (email) {
+    payload.email = email;
+    payload.email_confirm = true;
+  }
   const response = await fetch(`${url}/auth/v1/admin/users`, {
     method: 'POST',
     headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone, password, phone_confirm: true, user_metadata: { full_name: fullName } })
+    body: JSON.stringify(payload)
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -219,7 +229,7 @@ router.post('/verify-email', async (req, res, next) => {
     }
     if (isSupabaseConfigured() && challenge.password) {
       try {
-        await supabaseAdminCreateUser({ phone: challenge.phone, password: challenge.password, fullName: challenge.fullName });
+        await supabaseAdminCreateUser({ phone: challenge.phone, email: challenge.email, password: challenge.password, fullName: challenge.fullName });
       } catch (createErr) {
         if (!/already|exists|registered/i.test(String(createErr?.message || ''))) {
           throw createErr;
@@ -271,6 +281,7 @@ router.post('/resend-email', async (req, res, next) => {
       phone: challenge.phone,
       fullName: challenge.fullName,
       passwordHash: challenge.passwordHash,
+      ...(challenge.password ? { password: challenge.password } : {}),
       otp: newOtp
     });
     await sendEmailOtp(challenge.email, newOtp);
@@ -282,50 +293,38 @@ router.post('/resend-email', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Resend the signup OTP through Supabase Auth. Supabase enforces provider-side
-// OTP expiry, verification-attempt limits, and SMS rate limits.
-router.post('/resend-phone', async (req, res, next) => {
-  try {
-    const { phone } = req.body || {};
-    if (!/^\+[1-9]\d{7,14}$/.test(String(phone || ''))) {
-      return res.status(400).json({ ok: false, error: 'Enter a valid phone number in international format.' });
-    }
-    await supabaseAuth('resend', { type: 'sms', phone });
-    res.json({ ok: true, message: 'A new verification code has been sent if the account is eligible.' });
-  } catch (error) { next(error); }
-});
-
-router.post('/verify-phone', async (req, res, next) => {
-  try {
-    const { phone, code } = req.body || {};
-    if (!/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || !/^\d{4,8}$/.test(String(code || ''))) return res.status(400).json({ ok: false, error: 'Valid phone number and SMS code are required.' });
-    const result = await supabaseAuth('verify', { phone, token: code, type: 'sms' });
-    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
-      return res.status(401).json({ ok: false, error: 'The code was not accepted. Request a new code and try again.' });
-    }
-    setAuthCookies(res,result.session);
-    res.json({ ok: true, verified: true, nextStep: 'account_setup', session: { expires_at: result.session.expires_at }, user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || '' } });
-  } catch (error) { next(error); }
-});
-
 router.post('/login', async (req, res, next) => {
   try {
-    const { phone, password } = req.body || {};
+    const { phone, email, identifier, password } = req.body || {};
+    const rawEmail = typeof email === 'string' && email.trim()
+      ? email.trim().toLowerCase()
+      : (typeof identifier === 'string' && identifier.includes('@') ? identifier.trim().toLowerCase() : (typeof phone === 'string' && phone.includes('@') ? phone.trim().toLowerCase() : ''));
+    const cleanEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : '';
+    const e164Phone = cleanEmail ? '' : formatE164(phone || identifier);
+
     if (!isSupabaseConfigured()) {
-      const e164Phone = formatE164(phone);
-      if (!e164Phone || typeof password !== 'string' || password.length < 10) {
-        return res.status(400).json({ ok: false, error: 'Enter your phone in +91XXXXXXXXXX format and a password of at least 10 characters.' });
+      if ((!e164Phone && !cleanEmail) || typeof password !== 'string' || password.length < 10) {
+        return res.status(400).json({ ok: false, error: 'Enter your phone (+91XXXXXXXXXX) or Gmail and a password of at least 10 characters.' });
       }
-      const existing = fallbackUsers.get(e164Phone);
+      let existing = e164Phone ? fallbackUsers.get(e164Phone) : fallbackUsers.get(cleanEmail);
+      if (!existing && cleanEmail) {
+        for (const candidate of fallbackUsers.values()) {
+          if (candidate.email === cleanEmail) {
+            existing = candidate;
+            break;
+          }
+        }
+      }
       let user;
       if (existing) {
         if (!verifyPassword(password, existing.passwordHash)) {
-          return res.status(401).json({ ok: false, error: 'Invalid phone number or password.' });
+          return res.status(401).json({ ok: false, error: 'Invalid credentials.' });
         }
-        user = { id: existing.id, name: existing.name, fullName: existing.fullName, phone: existing.phone };
+        user = { id: existing.id, name: existing.name, fullName: existing.fullName, phone: existing.phone, ...(existing.email ? { email: existing.email } : {}) };
       } else {
-        user = { id: fallbackUserId(e164Phone), name: 'ResQnet User', fullName: 'ResQnet User', phone: e164Phone };
-        fallbackUsers.set(e164Phone, { ...user, passwordHash: hashPassword(password) });
+        const key = e164Phone || cleanEmail;
+        user = { id: fallbackUserId(key), name: 'ResQnet User', fullName: 'ResQnet User', ...(e164Phone ? { phone: e164Phone } : {}), ...(cleanEmail ? { email: cleanEmail } : {}) };
+        fallbackUsers.set(key, { ...user, passwordHash: hashPassword(password) });
       }
       const session = buildFallbackSession(user);
       setAuthCookies(res, session);
@@ -336,13 +335,20 @@ router.post('/login', async (req, res, next) => {
         session: { access_token: session.access_token, expires_at: session.expires_at, user: session.user }
       });
     }
-    if (!/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || !password) return res.status(400).json({ ok: false, error: 'Enter your phone in +91XXXXXXXXXX format and password.' });
-    const result = await supabaseAuth('token?grant_type=password', { phone, password });
-    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
-      return res.status(401).json({ ok: false, error: 'The code was not accepted. Request a new code and try again.' });
+    if ((!e164Phone && !cleanEmail) || typeof password !== 'string' || !password) {
+      return res.status(400).json({ ok: false, error: 'Enter your phone (+91XXXXXXXXXX) or Gmail and password.' });
     }
-    setAuthCookies(res,result.session);
-    res.json({ ok: true, session: { expires_at: result.session.expires_at }, user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || '' } });
+    const authPayload = cleanEmail ? { email: cleanEmail, password } : { phone: e164Phone, password };
+    const result = await supabaseAuth('token?grant_type=password', authPayload);
+    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+      return res.status(401).json({ ok: false, error: 'Invalid credentials. Please check your phone/Gmail and password.' });
+    }
+    setAuthCookies(res, result.session);
+    res.json({
+      ok: true,
+      session: { expires_at: result.session.expires_at },
+      user: { id: result.user.id, phone: result.user.phone, email: result.user.email || cleanEmail || '', name: result.user.user_metadata?.full_name || '' }
+    });
   } catch (error) { next(error); }
 });
 
