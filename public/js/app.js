@@ -1188,7 +1188,15 @@ function init3DScrollAndAccount() {
       await loadConfig();
       switchTab('setup');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (error) { errEl.textContent = error.message; errEl.classList.remove('hidden'); }
+    } catch (error) {
+      if (accountMode === 'register' && /already registered|already exists/i.test(error.message || '')) {
+        modeToggle?.click();
+        errEl.textContent = 'You are already registered. Please sign in.';
+      } else {
+        errEl.textContent = error.message;
+      }
+      errEl.classList.remove('hidden');
+    }
     finally {
       authInFlight = false;
       if (submitBtn) {

@@ -147,11 +147,50 @@ async function sendEmailOtp(email, otp) {
   });
 }
 
+async function checkUserAlreadyRegistered({ phone, email }) {
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!isSupabaseConfigured()) {
+    if (phone && fallbackUsers.has(phone)) return true;
+    if (cleanEmail) {
+      for (const u of fallbackUsers.values()) {
+        if (String(u.email || '').toLowerCase() === cleanEmail) return true;
+      }
+    }
+    return false;
+  }
+  const { url, key } = getSupabaseAdmin();
+  try {
+    const res = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=1000`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` }
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      const users = Array.isArray(data.users) ? data.users : [];
+      return users.some((u) => {
+        const uDigits = String(u.phone || '').replace(/[^\d]/g, '');
+        const uEmail = String(u.email || '').trim().toLowerCase();
+        return (digits && uDigits && uDigits === digits) || (cleanEmail && uEmail && uEmail === cleanEmail);
+      });
+    }
+  } catch {
+    // Fall through if admin lookup fails; supabaseAdminCreateUser will still enforce uniqueness
+  }
+  return false;
+}
+
 router.post('/register', async (req, res, next) => {
   try {
     const { name, fullName: bodyFullName, phone, email, password } = req.body || {};
     const e164Phone = formatE164(phone);
     const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if ((e164Phone || cleanEmail) && await checkUserAlreadyRegistered({ phone: e164Phone, email: cleanEmail })) {
+      return res.status(409).json({
+        ok: false,
+        alreadyRegistered: true,
+        error: 'You are already registered. Please sign in.'
+      });
+    }
     if (isGmailOtpConfigured()) {
       if (!cleanEmail) {
         return res.status(400).json({ ok: false, error: 'Gmail address is required for OTP verification.' });
