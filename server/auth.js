@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import express from 'express';
+import nodemailer from 'nodemailer';
 import {
   getSupabaseAnonConfig,
   getSupabaseAdmin,
@@ -92,10 +93,72 @@ async function supabaseAdminCreateUser({ phone, password, fullName }) {
   return data;
 }
 
+function isGmailOtpConfigured() {
+  return Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
+}
+
+function getOtpSecret() {
+  return process.env.SESSION_SECRET || 'resqnet-fallback-session-secret';
+}
+
+function signEmailOtpChallenge(payload) {
+  const data = { ...payload, exp: Date.now() + 10 * 60 * 1000 };
+  const encoded = Buffer.from(JSON.stringify(data)).toString('base64url');
+  const sig = crypto.createHmac('sha256', getOtpSecret()).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyEmailOtpChallenge(token) {
+  const [encoded, sig] = String(token || '').split('.');
+  if (!encoded || !sig) return null;
+  const expected = crypto.createHmac('sha256', getOtpSecret()).update(encoded).digest('base64url');
+  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+    return null;
+  }
+  const data = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+  if (!data || Date.now() > Number(data.exp || 0)) return null;
+  return data;
+}
+
+async function sendEmailOtp(email, otp) {
+  const transporter = nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: process.env.GMAIL_USER,
+      pass: process.env.GMAIL_APP_PASSWORD
+    }
+  });
+  await transporter.sendMail({
+    from: `"ResQnet Security" <${process.env.GMAIL_USER}>`,
+    to: email,
+    subject: 'Your ResQnet Verification OTP',
+    text: `Your ResQnet verification code is: ${otp}\n\nThis code expires in 10 minutes.`,
+    html: `<div style="font-family:sans-serif;padding:16px"><h2>ResQnet Verification</h2><p>Your 6-digit verification OTP is:</p><p style="font-size:28px;font-weight:bold;letter-spacing:4px;color:#e11d48">${otp}</p><p>This code expires in 10 minutes.</p></div>`
+  });
+}
+
 router.post('/register', async (req, res, next) => {
   try {
-    const { name, fullName: bodyFullName, phone, password } = req.body || {};
+    const { name, fullName: bodyFullName, phone, email, password } = req.body || {};
     const e164Phone = formatE164(phone);
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (isGmailOtpConfigured() && cleanEmail) {
+      const resolvedName = (bodyFullName ?? name ?? '').trim() || 'ResQnet User';
+      if (!e164Phone || typeof password !== 'string' || password.length < 10 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ ok: false, error: 'Enter your name, valid Gmail, phone (+91XXXXXXXXXX), and a 10+ character password.' });
+      }
+      const otp = String(crypto.randomInt(100000, 1000000));
+      const otpToken = signEmailOtpChallenge({ email: cleanEmail, phone: e164Phone, fullName: resolvedName, passwordHash: hashPassword(password), otp });
+      await sendEmailOtp(cleanEmail, otp);
+      return res.status(200).json({
+        ok: true,
+        verificationRequired: true,
+        channel: 'email',
+        email: cleanEmail,
+        otpToken,
+        message: `6-digit OTP sent to ${cleanEmail}.`
+      });
+    }
     if (!isSupabaseConfigured()) {
       const rawName = bodyFullName !== undefined ? bodyFullName : name;
       const resolvedName = typeof rawName === 'string' ? rawName.trim() : '';
@@ -132,6 +195,34 @@ router.post('/register', async (req, res, next) => {
       message: 'Account created and signed in.',
       session: { expires_at: result.session.expires_at },
       user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || fullName }
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/verify-email', async (req, res, next) => {
+  try {
+    const { otpToken, otp, code } = req.body || {};
+    const entered = String(otp || code || '').trim();
+    const challenge = verifyEmailOtpChallenge(otpToken);
+    if (!challenge || !entered || entered !== challenge.otp) {
+      return res.status(400).json({ ok: false, error: 'Invalid or expired Gmail OTP code.' });
+    }
+    const user = {
+      id: fallbackUserId(challenge.phone),
+      name: challenge.fullName,
+      fullName: challenge.fullName,
+      phone: challenge.phone,
+      email: challenge.email
+    };
+    fallbackUsers.set(challenge.phone, { ...user, passwordHash: challenge.passwordHash });
+    const session = buildFallbackSession(user);
+    setAuthCookies(res, session);
+    return res.status(200).json({
+      ok: true,
+      verificationRequired: false,
+      message: 'Gmail verified and signed in.',
+      user: session.user,
+      session: { access_token: session.access_token, expires_at: session.expires_at, user: session.user }
     });
   } catch (error) { next(error); }
 });

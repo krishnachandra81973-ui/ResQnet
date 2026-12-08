@@ -1042,15 +1042,20 @@ function init3DScrollAndAccount() {
     $('account-error')?.classList.add('hidden');
   });
 
+  let pendingEmailOtpToken = '';
+
   $('account-verify-btn')?.addEventListener('click', async () => {
     const errEl = $('account-error');
     try {
       const phone = normalizePhoneInput($('account-phone').value.trim());
       const code = $('account-otp').value.trim();
-      const result = await apiJson('/api/auth/verify-phone', { method: 'POST', body: JSON.stringify({ phone, code }) });
+      const result = pendingEmailOtpToken
+        ? await apiJson('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ otpToken: pendingEmailOtpToken, otp: code }) })
+        : await apiJson('/api/auth/verify-phone', { method: 'POST', body: JSON.stringify({ phone, code }) });
       const account = { name: result.user.name || $('account-name').value.trim(), phone };
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
       pendingPhoneVerification = false;
+      pendingEmailOtpToken = '';
       $('account-otp-wrap')?.classList.add('hidden');
       $('account-verify-btn')?.classList.add('hidden');
       applyAccountHeader(account);
@@ -1062,6 +1067,7 @@ function init3DScrollAndAccount() {
   $('account-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const name = $('account-name')?.value.trim() || '';
+    const email = $('account-email')?.value.trim() || '';
     const phone = normalizePhoneInput($('account-phone')?.value.trim() || '');
     const password = $('account-password')?.value || '';
     const errEl = $('account-error');
@@ -1069,13 +1075,14 @@ function init3DScrollAndAccount() {
       if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('Enter your number in international format, for example +919876543210.');
       if (accountMode === 'register' && (!name || password.length < 10)) throw new Error('Enter your name and a password with at least 10 characters.');
       const result = await apiJson(accountMode === 'login' ? '/api/auth/login' : '/api/auth/register', {
-        method: 'POST', body: JSON.stringify(accountMode === 'login' ? { phone, password } : { name, phone, password })
+        method: 'POST', body: JSON.stringify(accountMode === 'login' ? { phone, password } : { name, email, phone, password })
       });
       if (result.verificationRequired) {
         pendingPhoneVerification = true;
+        pendingEmailOtpToken = result.otpToken || '';
         $('account-otp-wrap')?.classList.remove('hidden');
         $('account-verify-btn')?.classList.remove('hidden');
-        errEl.textContent = 'A verification code was requested. Enter the SMS code to activate your account.';
+        errEl.textContent = result.message || 'A verification code was requested. Enter the OTP code to activate your account.';
         errEl.classList.remove('hidden');
         return;
       }
