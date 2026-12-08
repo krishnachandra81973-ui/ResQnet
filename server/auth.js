@@ -157,8 +157,8 @@ router.post('/register', async (req, res, next) => {
         return res.status(400).json({ ok: false, error: 'Gmail address is required for OTP verification.' });
       }
       const resolvedName = (bodyFullName ?? name ?? '').trim() || 'ResQnet User';
-      if (!e164Phone || typeof password !== 'string' || password.length < 10 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        return res.status(400).json({ ok: false, error: 'Enter your name, valid Gmail, phone (+91XXXXXXXXXX), and a 10+ character password.' });
+      if (!e164Phone || typeof password !== 'string' || password.length < 6 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({ ok: false, error: 'Enter your name, valid Gmail, phone (+91XXXXXXXXXX), and a 6+ character password.' });
       }
       const otp = String(crypto.randomInt(100000, 1000000));
       const otpToken = signEmailOtpChallenge({
@@ -182,8 +182,8 @@ router.post('/register', async (req, res, next) => {
     if (!isSupabaseConfigured()) {
       const rawName = bodyFullName !== undefined ? bodyFullName : name;
       const resolvedName = typeof rawName === 'string' ? rawName.trim() : '';
-      if ((rawName !== undefined && !resolvedName) || !e164Phone || typeof password !== 'string' || password.length < 10) {
-        return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 10 characters.' });
+      if ((rawName !== undefined && !resolvedName) || !e164Phone || typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 6 characters.' });
       }
       const finalName = resolvedName || 'ResQnet User';
       const user = { id: fallbackUserId(e164Phone), name: finalName, fullName: finalName, phone: e164Phone };
@@ -199,8 +199,8 @@ router.post('/register', async (req, res, next) => {
       });
     }
     const resolvedSupabaseName = (bodyFullName ?? name ?? '').trim();
-    if (!resolvedSupabaseName || !/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || password.length < 10) {
-      return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 10 characters.' });
+    if (!resolvedSupabaseName || !/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || password.length < 6) {
+      return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 6 characters.' });
     }
     const fullName = resolvedSupabaseName;
     await supabaseAdminCreateUser({ phone, password, fullName });
@@ -303,8 +303,8 @@ router.post('/login', async (req, res, next) => {
     const e164Phone = cleanEmail ? '' : formatE164(phone || identifier);
 
     if (!isSupabaseConfigured()) {
-      if ((!e164Phone && !cleanEmail) || typeof password !== 'string' || password.length < 10) {
-        return res.status(400).json({ ok: false, error: 'Enter your phone (+91XXXXXXXXXX) or Gmail and a password of at least 10 characters.' });
+      if ((!e164Phone && !cleanEmail) || typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({ ok: false, error: 'Enter your phone (+91XXXXXXXXXX) or Gmail and a password of at least 6 characters.' });
       }
       let existing = e164Phone ? fallbackUsers.get(e164Phone) : fallbackUsers.get(cleanEmail);
       if (!existing && cleanEmail) {

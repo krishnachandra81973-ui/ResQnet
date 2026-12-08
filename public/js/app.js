@@ -1159,7 +1159,7 @@ function init3DScrollAndAccount() {
     }
     try {
       if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('Enter your number in international format, for example +919876543210.');
-      if (accountMode === 'register' && (!name || password.length < 10)) throw new Error('Enter your name and a password with at least 10 characters.');
+      if (accountMode === 'register' && (!name || password.length < 6)) throw new Error('Enter your name and a password with at least 6 characters.');
       if (accountMode === 'register' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid Gmail address for OTP verification.');
       const result = await apiJson(accountMode === 'login' ? '/api/auth/login' : '/api/auth/register', {
         method: 'POST', body: JSON.stringify(accountMode === 'login' ? { phone, password } : { name, email, phone, password })
