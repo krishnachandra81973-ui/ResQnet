@@ -287,7 +287,7 @@ router.post('/verify-email', async (req, res, next) => {
           throw createErr;
         }
       }
-      const result = await supabaseAuth('token?grant_type=password', { phone: challenge.phone, password: challenge.password });
+      const result = await supabaseAuth('token?grant_type=password', { email: challenge.email, password: challenge.password });
       if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
         return res.status(401).json({ ok: false, error: 'Gmail verified, but Supabase sign-in failed.' });
       }
@@ -388,10 +388,36 @@ router.post('/login', async (req, res, next) => {
       });
     }
     if ((!e164Phone && !cleanEmail) || typeof password !== 'string' || !password) {
-      return res.status(400).json({ ok: false, error: 'Enter your phone (+91XXXXXXXXXX) or Gmail and password.' });
+      return res.status(400).json({ ok: false, error: 'Enter your Gmail or phone (+91XXXXXXXXXX) and password.' });
     }
-    const authPayload = cleanEmail ? { email: cleanEmail, password } : { phone: e164Phone, password };
-    const result = await supabaseAuth('token?grant_type=password', authPayload);
+    let loginEmail = cleanEmail;
+    if (!loginEmail && e164Phone) {
+      const { url, key } = getSupabaseAdmin();
+      const digits = e164Phone.replace(/[^\d]/g, '');
+      const orParam = encodeURIComponent(`(phone.eq.${digits},phone.eq.${e164Phone})`);
+      const profRes = await fetch(`${url}/rest/v1/profiles?or=${orParam}&select=email&limit=1`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(1500)
+      }).catch(() => null);
+      if (profRes?.ok) {
+        const rows = await profRes.json().catch(() => []);
+        if (Array.isArray(rows) && rows[0]?.email) loginEmail = rows[0].email;
+      }
+      if (!loginEmail) {
+        const adminRes = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=200`, {
+          headers: { apikey: key, Authorization: `Bearer ${key}` }
+        }).catch(() => null);
+        if (adminRes?.ok) {
+          const adminData = await adminRes.json().catch(() => ({}));
+          const found = (adminData.users || []).find((u) => String(u.phone || '').replace(/[^\d]/g, '') === digits);
+          if (found?.email) loginEmail = found.email;
+        }
+      }
+      if (!loginEmail) {
+        return res.status(400).json({ ok: false, error: 'Please enter your registered Gmail address to sign in.' });
+      }
+    }
+    const result = await supabaseAuth('token?grant_type=password', { email: loginEmail, password });
     if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
       return res.status(401).json({ ok: false, error: 'Invalid credentials. Please check your phone/Gmail and password.' });
     }

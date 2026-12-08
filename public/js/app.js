@@ -1047,10 +1047,10 @@ function init3DScrollAndAccount() {
     accountMode = accountMode === 'register' ? 'login' : 'register';
     $('account-name-wrap')?.classList.toggle('hidden', accountMode === 'login');
     $('account-name').required = accountMode === 'register';
-    $('account-email-wrap')?.classList.toggle('hidden', accountMode === 'login');
+    $('account-email-wrap')?.classList.remove('hidden');
     if ($('account-email')) $('account-email').required = accountMode === 'register';
     $('account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
-    $('account-password').minLength = accountMode === 'login' ? 1 : 10;
+    $('account-password').minLength = accountMode === 'login' ? 1 : 6;
     $('btn-create-account').textContent = accountMode === 'login' ? 'Sign In' : 'Create Account & Continue';
     modeToggle.textContent = accountMode === 'login' ? 'New here? Create an account' : 'Already registered? Sign in';
     resetOtpUi();
@@ -1162,7 +1162,7 @@ function init3DScrollAndAccount() {
       if (accountMode === 'register' && (!name || password.length < 6)) throw new Error('Enter your name and a password with at least 6 characters.');
       if (accountMode === 'register' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid Gmail address for OTP verification.');
       const result = await apiJson(accountMode === 'login' ? '/api/auth/login' : '/api/auth/register', {
-        method: 'POST', body: JSON.stringify(accountMode === 'login' ? { phone, password } : { name, email, phone, password })
+        method: 'POST', body: JSON.stringify(accountMode === 'login' ? { email, phone, password } : { name, email, phone, password })
       });
       if (result.verificationRequired) {
         pendingEmailOtpToken = result.otpToken || '';
