@@ -130,14 +130,26 @@ function verifyEmailOtpChallenge(token) {
   return data;
 }
 
+let cachedMailTransporter = null;
+function getMailTransporter() {
+  if (!cachedMailTransporter) {
+    cachedMailTransporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      pool: true,
+      maxConnections: 3,
+      auth: {
+        user: process.env.GMAIL_USER,
+        pass: process.env.GMAIL_APP_PASSWORD
+      }
+    });
+  }
+  return cachedMailTransporter;
+}
+
 async function sendEmailOtp(email, otp) {
-  const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user: process.env.GMAIL_USER,
-      pass: process.env.GMAIL_APP_PASSWORD
-    }
-  });
+  const transporter = getMailTransporter();
   await transporter.sendMail({
     from: `"ResQnet Security" <${process.env.GMAIL_USER}>`,
     to: email,
@@ -161,20 +173,22 @@ async function checkUserAlreadyRegistered({ phone, email }) {
   }
   const { url, key } = getSupabaseAdmin();
   try {
-    const res = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=1000`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` }
+    const clauses = [];
+    if (digits) clauses.push(`phone.eq.${digits}`);
+    if (phone) clauses.push(`phone.eq.${phone}`);
+    if (cleanEmail) clauses.push(`email.eq.${cleanEmail}`);
+    if (!clauses.length) return false;
+    const orParam = encodeURIComponent(`(${clauses.join(',')})`);
+    const res = await fetch(`${url}/rest/v1/profiles?or=${orParam}&select=id&limit=1`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(1500)
     });
     if (res.ok) {
-      const data = await res.json().catch(() => ({}));
-      const users = Array.isArray(data.users) ? data.users : [];
-      return users.some((u) => {
-        const uDigits = String(u.phone || '').replace(/[^\d]/g, '');
-        const uEmail = String(u.email || '').trim().toLowerCase();
-        return (digits && uDigits && uDigits === digits) || (cleanEmail && uEmail && uEmail === cleanEmail);
-      });
+      const rows = await res.json().catch(() => []);
+      return Array.isArray(rows) && rows.length > 0;
     }
   } catch {
-    // Fall through if admin lookup fails; supabaseAdminCreateUser will still enforce uniqueness
+    // Fall through if lookup times out; supabaseAdminCreateUser enforces uniqueness
   }
   return false;
 }
@@ -204,8 +218,7 @@ router.post('/register', async (req, res, next) => {
         email: cleanEmail,
         phone: e164Phone,
         fullName: resolvedName,
-        passwordHash: hashPassword(password),
-        ...(isSupabaseConfigured() ? { password } : {}),
+        ...(isSupabaseConfigured() ? { password } : { passwordHash: hashPassword(password) }),
         otp
       });
       await sendEmailOtp(cleanEmail, otp);
