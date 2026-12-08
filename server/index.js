@@ -54,7 +54,7 @@ export function createApp(options = {}) {
     res.json({ ok: true, service: 'resqnet', timestamp: new Date().toISOString() });
   });
 
-  app.use('/api', (req, res, next) => (req.path === '/health' || req.path.startsWith('/events/')) ? next() : requireAuth(req, res, next));
+  app.use('/api', (req, res, next) => (req.path === '/health' || req.path.startsWith('/events/') || (req.method === 'GET' && req.path.startsWith('/track/'))) ? next() : requireAuth(req, res, next));
 
   const testMode = process.env.NODE_ENV === 'test' && process.env.ALLOW_INSECURE_TEST_AUTH === 'true';
   const useMemoryStore = testMode || !isSupabaseConfigured();
@@ -162,16 +162,48 @@ export function createApp(options = {}) {
 
   app.post('/api/heartbeat', requireOwnedSession, async (req, res, next) => {
     try {
-      const { token } = req.body || {};
+      const { token, location } = req.body || {};
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
-      const result = engine.recordHeartbeat(token);
+      const result = engine.recordHeartbeat(token, { location });
       if (!useMemoryStore) {
         const now = new Date();
         const interval = Number(process.env.HEARTBEAT_INTERVAL_MS || 15000);
-        const { error } = await getSupabaseAdmin().from('sos_sessions').update({ last_heartbeat_at: now.toISOString(), next_deadline_at: new Date(now.getTime() + interval * 2).toISOString(), updated_at: now.toISOString() }).eq('token', token).eq('user_id', req.user.id);
+        const hasLoc = location && Number.isFinite(Number(location.lat)) && Number.isFinite(Number(location.lng));
+        const updatePayload = {
+          last_heartbeat_at: now.toISOString(),
+          next_deadline_at: new Date(now.getTime() + interval * 2).toISOString(),
+          updated_at: now.toISOString()
+        };
+        if (hasLoc) {
+          updatePayload.latitude = Number(location.lat);
+          updatePayload.longitude = Number(location.lng);
+          updatePayload.accuracy_m = location.accuracy != null && Number.isFinite(Number(location.accuracy)) ? Number(location.accuracy) : null;
+        }
+        const { data: updatedSession, error } = await getSupabaseAdmin()
+          .from('sos_sessions')
+          .update(updatePayload)
+          .eq('token', token)
+          .eq('user_id', req.user.id)
+          .select('id')
+          .maybeSingle();
         if (error) throw error;
+        if (hasLoc && updatedSession?.id) {
+          const { error: eventErr } = await getSupabaseAdmin().from('sos_events').insert({
+            user_id: req.user.id,
+            session_id: updatedSession.id,
+            event_type: 'LOCATION_UPDATE',
+            payload: {
+              location: {
+                lat: updatePayload.latitude,
+                lng: updatePayload.longitude,
+                accuracy: updatePayload.accuracy_m
+              }
+            }
+          });
+          if (eventErr) throw eventErr;
+        }
       }
       res.json(result);
     } catch (err) {
@@ -235,6 +267,111 @@ export function createApp(options = {}) {
       const result = engine.disarmSession(token, { reason });
       if (!useMemoryStore) await getSupabaseAdmin().from('sos_sessions').update({status:'CLOSED',tier:result.tier,ended_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/track/:token', async (req, res, next) => {
+    try {
+      const { token } = req.params;
+      if (!token) {
+        return res.status(400).json({ ok: false, error: 'Session token is required.' });
+      }
+
+      const toTrackLocation = (loc) => {
+        if (!loc || typeof loc !== 'object') return null;
+        const lat = Number(loc.lat);
+        const lng = Number(loc.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+        return {
+          lat,
+          lng,
+          accuracy: loc.accuracy != null && Number.isFinite(Number(loc.accuracy)) ? Number(loc.accuracy) : null
+        };
+      };
+
+      if (useMemoryStore) {
+        const snap = engine.getSessionSnapshot(token);
+        return res.json({
+          ok: true,
+          token: snap.token,
+          status: snap.status,
+          tier: snap.tier,
+          initialLocation: snap.initialLocation,
+          currentLocation: snap.currentLocation,
+          locationHistory: snap.locationHistory,
+          updatedAt: snap.updatedAt
+        });
+      }
+
+      const db = getSupabaseAdmin();
+      const { data: sessionRow, error: sessionErr } = await db
+        .from('sos_sessions')
+        .select('id, token, status, tier, latitude, longitude, accuracy_m, created_at, updated_at')
+        .eq('token', token)
+        .maybeSingle();
+      if (sessionErr) throw sessionErr;
+
+      if (!sessionRow) {
+        const snap = engine.getSessionSnapshot(token);
+        return res.json({
+          ok: true,
+          token: snap.token,
+          status: snap.status,
+          tier: snap.tier,
+          initialLocation: snap.initialLocation,
+          currentLocation: snap.currentLocation,
+          locationHistory: snap.locationHistory,
+          updatedAt: snap.updatedAt
+        });
+      }
+
+      const { data: events, error: eventsErr } = await db
+        .from('sos_events')
+        .select('event_type, payload, created_at')
+        .eq('session_id', sessionRow.id)
+        .in('event_type', ['SOS_ARMED', 'LOCATION_UPDATE'])
+        .order('created_at', { ascending: true })
+        .limit(100);
+      if (eventsErr) throw eventsErr;
+
+      const history = [];
+      for (const ev of events || []) {
+        const loc = toTrackLocation(ev.payload?.location);
+        if (loc) {
+          history.push({ ...loc, recordedAt: ev.created_at });
+        }
+      }
+      const locationHistory = history.slice(-50);
+
+      const dbLoc =
+        sessionRow.latitude != null && sessionRow.longitude != null &&
+        Number.isFinite(Number(sessionRow.latitude)) && Number.isFinite(Number(sessionRow.longitude))
+          ? {
+              lat: Number(sessionRow.latitude),
+              lng: Number(sessionRow.longitude),
+              accuracy: sessionRow.accuracy_m != null && Number.isFinite(Number(sessionRow.accuracy_m)) ? Number(sessionRow.accuracy_m) : null
+            }
+          : null;
+
+      const initialLocation = locationHistory[0]
+        ? { lat: locationHistory[0].lat, lng: locationHistory[0].lng, accuracy: locationHistory[0].accuracy }
+        : dbLoc;
+      const currentLocation = dbLoc || (locationHistory.length
+        ? { lat: locationHistory.at(-1).lat, lng: locationHistory.at(-1).lng, accuracy: locationHistory.at(-1).accuracy }
+        : initialLocation);
+
+      res.json({
+        ok: true,
+        token: sessionRow.token,
+        status: sessionRow.status,
+        tier: sessionRow.tier,
+        initialLocation,
+        currentLocation,
+        locationHistory,
+        updatedAt: sessionRow.updated_at
+      });
     } catch (err) {
       next(err);
     }

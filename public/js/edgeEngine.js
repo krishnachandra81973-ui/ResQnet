@@ -23,6 +23,8 @@ export class EdgeEngine {
 
     // Internals
     this.recognition = null;
+    this.recRestartTimer = null;
+    this.lastTriggerAt = 0;
     this.audioCtx = null;
     this.analyser = null;
     this.micStream = null;
@@ -79,6 +81,10 @@ export class EdgeEngine {
 
   stop() {
     this.isListening = false;
+    if (this.recRestartTimer) {
+      clearTimeout(this.recRestartTimer);
+      this.recRestartTimer = null;
+    }
     if (this.recognition) {
       try {
         this.recognition.onend = null;
@@ -143,9 +149,17 @@ export class EdgeEngine {
 
       rec.onend = () => {
         if (this.isListening && this.recognition === rec) {
-          try {
-            rec.start();
-          } catch (_) {}
+          if (this.recRestartTimer) clearTimeout(this.recRestartTimer);
+          this.recRestartTimer = setTimeout(() => {
+            this.recRestartTimer = null;
+            if (!this.isListening || this.recognition !== rec) return;
+            try {
+              rec.start();
+            } catch (_) {
+              this.recognition = null;
+              this.startSpeechRecognition();
+            }
+          }, 250);
         }
       };
 
@@ -223,6 +237,10 @@ export class EdgeEngine {
    * Triggered either by live SpeechRecognition or the 1-click Simulate button.
    */
   triggerWakePhrase(spokenText = this.wakePhrase, method = 'simulated') {
+    const now = Date.now();
+    if (now - this.lastTriggerAt < 2500) return;
+    this.lastTriggerAt = now;
+
     this.phraseMatched = true;
     this.lastTranscript = spokenText;
     this.decibelLevel = Math.max(this.decibelLevel, 78);

@@ -144,6 +144,7 @@ export function dispatchForTier(session, config, tier, context = {}) {
   const securityWebhook = config?.contacts?.securityWebhook || '';
   const baseUrl = String(config?.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   const dashboardUrl = `${baseUrl}/#guardian?token=${encodeURIComponent(session.token)}`;
+  const trackUrl = `${baseUrl}/?track=${encodeURIComponent(session.token)}`;
   const loc = context.location || session.location || null;
   const hasLoc = loc && Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lng));
   const liveLocationUrl = hasLoc ? `https://www.google.com/maps?q=${Number(loc.lat)},${Number(loc.lng)}` : null;
@@ -173,8 +174,8 @@ export function dispatchForTier(session, config, tier, context = {}) {
   if (tier === 'TIER_1_SILENT_WATCH') {
     const targets = [...circle1, ...circle2];
     for (const contact of targets) {
-      const alertText = `${helpNowMessage} (ResQnet emergency session ${session.token.slice(0, 8)} via ${session.source})`;
-      if (contact.phone && contact.smsEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'sms',recipient:contact.phone,reason,payload:{to:contact.phone,contactName:contact.name,message:alertText,body:alertText,liveLocationUrl} }));
+      const alertText = `${helpNowMessage} | Live Track: ${trackUrl} (ResQnet emergency session ${session.token.slice(0, 8)} via ${session.source})`;
+      if (contact.phone && contact.smsEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'sms',recipient:contact.phone,reason,payload:{to:contact.phone,contactName:contact.name,message:alertText,body:alertText,liveLocationUrl,trackUrl} }));
       emitVoiceCallLog(contact);
     }
   } else if (tier === 'TIER_2_ACTIVE_ESCALATION') {
@@ -194,8 +195,9 @@ export function dispatchForTier(session, config, tier, context = {}) {
             payload: {
               to: contact.phone,
               contactName: contact.name,
-              body: `ALERT [Tier 2]: ${helpNowMessage}. ${reason}.${witnessNote} Live Guardian Link: ${dashboardUrl}`,
-              liveLocationUrl
+              body: `ALERT [Tier 2]: ${helpNowMessage}. ${reason}.${witnessNote} Live Track: ${trackUrl} | Live Guardian Link: ${dashboardUrl}`,
+              liveLocationUrl,
+              trackUrl
             }
           })
         );
@@ -234,7 +236,9 @@ export function dispatchForTier(session, config, tier, context = {}) {
             to: contact.phone || contact.name,
             contactName: contact.name,
             priority: 'CRITICAL',
-            body: `CRITICAL SOS [Tier 3]: ${reason}. Emergency response requested immediately. Live feed: ${dashboardUrl}`
+            body: `CRITICAL SOS [Tier 3]: ${reason}. Emergency response requested immediately. Live Track: ${trackUrl} | Live feed: ${dashboardUrl}`,
+            liveLocationUrl,
+            trackUrl
           }
         })
       );

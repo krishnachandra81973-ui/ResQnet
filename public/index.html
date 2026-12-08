@@ -864,6 +864,16 @@
               Open in Google Maps
             </a>
           </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div class="glass-sub rounded-2xl px-3 py-2">
+              <span class="block text-[10px] font-mono uppercase tracking-wider text-rose-200/80">Initial Location (First SOS)</span>
+              <span id="live-initial-loc" class="text-xs font-mono text-white">Waiting for initial GPS...</span>
+            </div>
+            <div class="glass-sub rounded-2xl px-3 py-2">
+              <span class="block text-[10px] font-mono uppercase tracking-wider text-rose-200/80">Current Moving Location</span>
+              <span id="live-current-loc" class="text-xs font-mono text-white">Waiting for live GPS...</span>
+            </div>
+          </div>
           <div class="w-full h-80 sm:h-96 rounded-2xl overflow-hidden border border-rose-300/35 bg-[#3b0e24]">
             <iframe
               id="google-map-iframe"

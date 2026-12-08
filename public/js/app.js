@@ -22,12 +22,15 @@ const state = {
   tier: 'IDLE',
   eventSource: null,
   logsPollTimer: null,
+  trackPollTimer: null,
   streamTimer: null,
   heartbeatTimer: null,
   gpsWatchId: null,
   wakeLock: null,
   isArmed: false,
   lastRealGps: null,
+  latestPosition: null,
+  initialLocation: null,
   demoLat: 28.6139,
   demoLng: 77.2090,
 };
@@ -100,20 +103,42 @@ function loadSavedGps() {
 
 function saveRealGps(gps) {
   state.lastRealGps = gps;
+  state.latestPosition = gps;
   try {
     localStorage.setItem(GPS_STORAGE_KEY, JSON.stringify(gps));
   } catch {}
   updateGpsReadouts(gps);
 }
 
+function updateLiveMap(lat, lng) {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return;
+  googleMap.updateLocation(lat, lng);
+}
+
+function formatLocReadout(loc) {
+  if (!loc || !Number.isFinite(Number(loc.lat)) || !Number.isFinite(Number(loc.lng))) return null;
+  const lat = Number(loc.lat).toFixed(5);
+  const lng = Number(loc.lng).toFixed(5);
+  const acc = loc.accuracy != null && Number.isFinite(Number(loc.accuracy)) ? ` (±${Math.round(Number(loc.accuracy))}m)` : '';
+  return `${lat}, ${lng}${acc}`;
+}
+
 function updateGpsReadouts(gps) {
   if (!gps) return;
   const setupText = `GPS: ${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)} (±${gps.accuracy || 10}m)`;
   if ($('setup-gps-readout')) $('setup-gps-readout').textContent = setupText;
-  if ($('guardian-gps-readout')) {
-    $('guardian-gps-readout').textContent = `Live GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)} (±${gps.accuracy || 10}m)`;
+  const formatted = formatLocReadout(gps);
+  if ($('guardian-gps-readout') && formatted) {
+    $('guardian-gps-readout').textContent = `Live GPS: ${formatted}`;
   }
-  googleMap.updateLocation(gps.lat, gps.lng);
+  if ($('live-current-loc') && formatted) {
+    $('live-current-loc').textContent = formatted;
+  }
+  if ($('live-initial-loc') && state.initialLocation) {
+    const initFormatted = formatLocReadout(state.initialLocation);
+    if (initFormatted) $('live-initial-loc').textContent = initFormatted;
+  }
+  updateLiveMap(Number(gps.lat), Number(gps.lng));
 }
 
 function startRealGpsWatcher() {
@@ -263,7 +288,10 @@ const edgeEngine = new EdgeEngine({
         $('voice-shield-status').textContent = 'Silent E2EE Armed';
         $('voice-shield-status').className = 'font-mono font-semibold text-rose-200';
       } else if (stats.isListening) {
-        $('voice-shield-status').textContent = 'Listening (Live Mic)';
+        const heard = stats.lastTranscript?.trim()
+          ? ` — "${stats.lastTranscript.trim()}"`
+          : '';
+        $('voice-shield-status').textContent = `Listening (Live Mic)${heard}`;
         $('voice-shield-status').className = 'font-mono font-semibold text-emerald-300';
       } else {
         $('voice-shield-status').textContent = 'Standby';
@@ -282,7 +310,7 @@ const edgeEngine = new EdgeEngine({
     ]);
     if (token) {
       try {
-        await apiJson('/api/escalate', {
+        const escalateRes = await apiJson('/api/escalate', {
           method: 'POST',
           body: JSON.stringify({
             token,
@@ -290,7 +318,12 @@ const edgeEngine = new EdgeEngine({
             reason: `WAKE_PHRASE_TRIGGERED:${evt.method || 'voice'}`,
           }),
         });
+        const latestDispatchMsg = escalateRes?.dispatches?.find((d) => d.payload?.message)?.payload?.message;
+        if (latestDispatchMsg && $('sent-emergency-message')) {
+          $('sent-emergency-message').textContent = latestDispatchMsg;
+        }
       } catch {}
+      await refreshLogsAndRender(token);
     }
   },
 });
@@ -391,6 +424,7 @@ async function sendEncryptedGpsFrame(threatScore = 90, signals = [], preFetchedG
 
 function startVictimBackgroundLoops() {
   stopVictimBackgroundLoops();
+  startRealGpsWatcher();
   state.streamTimer = setInterval(() => {
     if (!state.isArmed) return;
     sendEncryptedGpsFrame(90, ['gps_e2ee_tick']).catch(() => {});
@@ -398,9 +432,21 @@ function startVictimBackgroundLoops() {
 
   state.heartbeatTimer = setInterval(() => {
     if (!state.isArmed || !state.token) return;
+    const latestPosition = state.latestPosition || state.lastRealGps || null;
     apiJson('/api/heartbeat', {
       method: 'POST',
-      body: JSON.stringify({ token: state.token }),
+      body: JSON.stringify({
+        token: state.token,
+        ...(latestPosition
+          ? {
+              location: {
+                lat: latestPosition.lat,
+                lng: latestPosition.lng,
+                accuracy: latestPosition.accuracy,
+              },
+            }
+          : {}),
+      }),
     }).catch(() => {});
   }, 6000);
 }
@@ -504,14 +550,69 @@ async function renderFullSession(session) {
   updateTierUI(session.tier);
   renderDispatchFeed(session.dispatches || []);
 
-  if (session.location?.lat && session.location?.lng) {
-    updateGpsReadouts(session.location);
+  if (session.initialLocation) {
+    state.initialLocation = session.initialLocation;
+    const initText = formatLocReadout(session.initialLocation);
+    if (initText && $('live-initial-loc')) $('live-initial-loc').textContent = initText;
+  }
+
+  const activeLoc = session.currentLocation || session.location;
+  if (activeLoc?.lat && activeLoc?.lng) {
+    updateGpsReadouts(activeLoc);
   }
   if (Array.isArray(session.streams)) {
     for (const s of session.streams) {
       await handleEncryptedStreamFrame(s);
     }
   }
+}
+
+async function pollPublicTrack(trackToken) {
+  try {
+    const res = await fetch(apiUrl(`/api/track/${encodeURIComponent(trackToken)}`), {
+      credentials: 'include',
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data?.ok) return;
+
+    updateTierUI(data.tier || data.status || 'ACTIVE');
+    if (data.initialLocation) {
+      state.initialLocation = data.initialLocation;
+      const initText = formatLocReadout(data.initialLocation);
+      if (initText && $('live-initial-loc')) $('live-initial-loc').textContent = initText;
+    }
+    const curr = data.currentLocation || data.initialLocation;
+    if (curr) {
+      const currText = formatLocReadout(curr);
+      if (currText && $('live-current-loc')) $('live-current-loc').textContent = currText;
+      if (currText && $('guardian-gps-readout')) $('guardian-gps-readout').textContent = `Live GPS: ${currText}`;
+      updateLiveMap(Number(curr.lat), Number(curr.lng));
+    }
+    if ($('sent-emergency-message') && data.tier) {
+      $('sent-emergency-message').textContent = `Live Tracking (${data.tier}) — Token ${trackToken.slice(0, 8)}...`;
+    }
+    if (data.tier === 'DISARMED' || data.status === 'CLOSED') {
+      if (state.trackPollTimer) {
+        clearInterval(state.trackPollTimer);
+        state.trackPollTimer = null;
+      }
+    }
+  } catch {}
+}
+
+function startPublicTracking(trackToken) {
+  if (!trackToken) return;
+  state.token = trackToken;
+  if (state.trackPollTimer) {
+    clearInterval(state.trackPollTimer);
+    state.trackPollTimer = null;
+  }
+  switchTab('live');
+  void pollPublicTrack(trackToken);
+  state.trackPollTimer = setInterval(() => {
+    void pollPublicTrack(trackToken);
+  }, 4000);
 }
 
 async function refreshLogsAndRender(token) {
@@ -578,8 +679,9 @@ function renderDispatchFeed(dispatches) {
 
 // ==================== TAB ROUTING ====================
 function switchTab(tab) {
+  const trackToken = new URLSearchParams(window.location.search).get('track');
   const account = loadSavedAccount();
-  if (!account) {
+  if (!account && !(tab === 'live' && trackToken)) {
     tab = 'welcome';
   } else if (tab === 'welcome') {
     tab = 'setup';
@@ -1318,19 +1420,24 @@ bindEvents();
 init3DScrollAndAccount();
 initPwaAndInstallModal();
 
+const trackToken = new URLSearchParams(window.location.search).get('track');
 const initialHash = window.location.hash.replace('#', '');
 const savedAccount = loadSavedAccount();
-if (!savedAccount) {
-  switchTab('welcome');
+if (trackToken) {
+  startPublicTracking(trackToken);
+} else {
+  if (!savedAccount) {
+    switchTab('welcome');
+  }
+  apiJson('/api/auth/me').then(({ user }) => {
+    const account = { name: user.name || savedAccount?.name || 'Account', phone: user.phone || savedAccount?.phone || '' };
+    localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
+    applyAccountHeader(account);
+    switchTab(['setup', 'live'].includes(initialHash) ? initialHash : 'setup');
+    return loadConfig();
+  }).catch(() => {
+    localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    applyAccountHeader(null);
+    switchTab('welcome');
+  });
 }
-apiJson('/api/auth/me').then(({ user }) => {
-  const account = { name: user.name || savedAccount?.name || 'Account', phone: user.phone || savedAccount?.phone || '' };
-  localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
-  applyAccountHeader(account);
-  switchTab(['setup', 'live'].includes(initialHash) ? initialHash : 'setup');
-  return loadConfig();
-}).catch(() => {
-  localStorage.removeItem(ACCOUNT_STORAGE_KEY);
-  applyAccountHeader(null);
-  switchTab('welcome');
-});

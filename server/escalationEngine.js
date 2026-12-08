@@ -235,15 +235,19 @@ export function createEscalationEngine(options = {}) {
 
     const token = customToken || crypto.randomBytes(16).toString('hex');
     const now = Date.now();
+    const nowIso = new Date(now).toISOString();
     const normalizedLocation = normalizeLocation(location);
     const session = {
       token,
       contacts: sessionContacts,
       tier: TIERS.TIER_1_SILENT_WATCH,
       source,
+      initialLocation: normalizedLocation,
       location: normalizedLocation,
-      createdAt: new Date(now).toISOString(),
-      updatedAt: new Date(now).toISOString(),
+      currentLocation: normalizedLocation,
+      locationHistory: normalizedLocation ? [{ ...normalizedLocation, recordedAt: nowIso }] : [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
       lastHeartbeatAt: now,
       nextDeadlineAt: now + defaultHeartbeatMs * 2,
       missedHeartbeats: 0,
@@ -332,25 +336,51 @@ export function createEscalationEngine(options = {}) {
     return { ok: true, token, tier: session.tier, streamId: entry.id };
   }
 
-  function recordHeartbeat(token) {
+  function recordHeartbeat(token, { location } = {}) {
     const session = requireSession(token);
-    session.lastHeartbeatAt = Date.now();
-    session.nextDeadlineAt = session.lastHeartbeatAt + defaultHeartbeatMs * 2;
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    session.lastHeartbeatAt = now;
+    session.nextDeadlineAt = now + defaultHeartbeatMs * 2;
     session.missedHeartbeats = 0;
-    session.updatedAt = new Date().toISOString();
+    session.updatedAt = nowIso;
+
+    const nextLoc = normalizeLocation(location);
+    if (nextLoc) {
+      const prevLoc = session.currentLocation || session.location || null;
+      const moved = !prevLoc || prevLoc.lat !== nextLoc.lat || prevLoc.lng !== nextLoc.lng;
+      if (!session.initialLocation) {
+        session.initialLocation = nextLoc;
+      }
+      session.location = nextLoc;
+      session.currentLocation = nextLoc;
+      if (!Array.isArray(session.locationHistory)) {
+        session.locationHistory = [];
+      }
+      session.locationHistory.push({ ...nextLoc, recordedAt: nowIso });
+      if (session.locationHistory.length > 50) {
+        session.locationHistory = session.locationHistory.slice(-50);
+      }
+      if (moved) {
+        addTimeline(session, 'LOCATION_UPDATE', `${nextLoc.lat.toFixed(5)}, ${nextLoc.lng.toFixed(5)}`);
+      }
+    }
+
     saveStore();
 
     broadcastSse(token, 'heartbeat', {
       token,
       tier: session.tier,
-      lastHeartbeatAt: new Date(session.lastHeartbeatAt).toISOString()
+      lastHeartbeatAt: nowIso,
+      currentLocation: session.currentLocation || null
     });
 
     return {
       ok: true,
       token,
       tier: session.tier,
-      missedHeartbeats: 0
+      missedHeartbeats: 0,
+      currentLocation: session.currentLocation || null
     };
   }
 
@@ -554,9 +584,13 @@ export function createEscalationEngine(options = {}) {
   function serializeSession(session) {
     return {
       token: session.token,
+      status: session.tier === TIERS.DISARMED ? 'CLOSED' : 'ACTIVE',
       tier: session.tier,
       source: session.source,
+      initialLocation: session.initialLocation || null,
       location: session.location || null,
+      currentLocation: session.currentLocation || session.location || null,
+      locationHistory: Array.isArray(session.locationHistory) ? session.locationHistory : [],
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       lastHeartbeatAt: new Date(session.lastHeartbeatAt).toISOString(),
@@ -571,6 +605,11 @@ export function createEscalationEngine(options = {}) {
       dispatchCount: session.dispatches.length,
       timeline: session.timeline
     };
+  }
+
+  function getSessionSnapshot(token) {
+    const session = requireSession(token);
+    return serializeSession(session);
   }
 
   function listSessions() {
@@ -607,6 +646,7 @@ export function createEscalationEngine(options = {}) {
     disarmSession,
     registerSseClient,
     getSessionLogs,
+    getSessionSnapshot,
     listSessions,
     shutdown
   };
