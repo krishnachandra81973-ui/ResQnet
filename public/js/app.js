@@ -376,7 +376,9 @@ async function triggerSilentArm(source, threatScore, signals) {
     // Trigger Android APK native SIM SMS bridge if running inside WebView
     try {
       const nativePayload = JSON.stringify({ source, wakePhrase, contacts, location: gps, threatScore });
-      if (typeof window.ChaitanyaNative?.triggerSosNow === 'function') {
+      if (typeof window.ResQnetBridge?.triggerSosNow === 'function') {
+        window.ResQnetBridge.triggerSosNow(nativePayload);
+      } else if (typeof window.ChaitanyaNative?.triggerSosNow === 'function') {
         window.ChaitanyaNative.triggerSosNow(nativePayload);
       } else if (typeof window.ResQnetNative?.triggerSosNow === 'function') {
         window.ResQnetNative.triggerSosNow(nativePayload);

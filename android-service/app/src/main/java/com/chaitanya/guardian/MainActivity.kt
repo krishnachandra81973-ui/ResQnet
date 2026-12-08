@@ -131,6 +131,15 @@ class MainActivity : Activity() {
                 startWakeService()
             }
         }
+
+        @JavascriptInterface
+        fun triggerSosNow(payloadJson: String?) {
+            if (!hasCorePermissions()) return
+            val intent = Intent(this@MainActivity, ResQnetWakeService::class.java).apply {
+                action = ResQnetWakeService.ACTION_TRIGGER_SOS
+            }
+            ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
     }
 
     override fun onResume() {

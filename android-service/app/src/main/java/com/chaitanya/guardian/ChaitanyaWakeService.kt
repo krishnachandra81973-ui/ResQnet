@@ -67,6 +67,7 @@ class ResQnetWakeService : Service(), RecognitionListener {
         const val KEY_CIRCLE2_PHONE = "circle2_phone"
         const val DEFAULT_WAKE_PHRASE = "check the blue notebook"
         const val DEFAULT_SERVER_URL = "https://resqnet-safety.vercel.app/"
+        const val ACTION_TRIGGER_SOS = "com.chaitanya.guardian.ACTION_TRIGGER_SOS"
 
         private const val CHANNEL_ID = "resqnet_system_health"
         private const val NOTIFICATION_ID = 1042
@@ -122,6 +123,9 @@ class ResQnetWakeService : Service(), RecognitionListener {
         }
 
         initOfflineVoskInRam()
+        if (intent?.action == ACTION_TRIGGER_SOS) {
+            triggerCovertArmWithoutWakingScreen()
+        }
         return START_STICKY
     }
 
