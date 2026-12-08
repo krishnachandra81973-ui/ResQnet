@@ -151,7 +151,14 @@ router.post('/register', async (req, res, next) => {
         return res.status(400).json({ ok: false, error: 'Enter your name, valid Gmail, phone (+91XXXXXXXXXX), and a 10+ character password.' });
       }
       const otp = String(crypto.randomInt(100000, 1000000));
-      const otpToken = signEmailOtpChallenge({ email: cleanEmail, phone: e164Phone, fullName: resolvedName, passwordHash: hashPassword(password), otp });
+      const otpToken = signEmailOtpChallenge({
+        email: cleanEmail,
+        phone: e164Phone,
+        fullName: resolvedName,
+        passwordHash: hashPassword(password),
+        ...(isSupabaseConfigured() ? { password } : {}),
+        otp
+      });
       await sendEmailOtp(cleanEmail, otp);
       return res.status(200).json({
         ok: true,
@@ -209,6 +216,27 @@ router.post('/verify-email', async (req, res, next) => {
     const challenge = verifyEmailOtpChallenge(otpToken);
     if (!challenge || !entered || entered !== challenge.otp) {
       return res.status(400).json({ ok: false, error: 'Invalid or expired Gmail OTP code.' });
+    }
+    if (isSupabaseConfigured() && challenge.password) {
+      try {
+        await supabaseAdminCreateUser({ phone: challenge.phone, password: challenge.password, fullName: challenge.fullName });
+      } catch (createErr) {
+        if (!/already|exists|registered/i.test(String(createErr?.message || ''))) {
+          throw createErr;
+        }
+      }
+      const result = await supabaseAuth('token?grant_type=password', { phone: challenge.phone, password: challenge.password });
+      if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+        return res.status(401).json({ ok: false, error: 'Gmail verified, but Supabase sign-in failed.' });
+      }
+      setAuthCookies(res, result.session);
+      return res.status(200).json({
+        ok: true,
+        verificationRequired: false,
+        message: 'Gmail verified and signed in to Supabase.',
+        session: { expires_at: result.session.expires_at },
+        user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || challenge.fullName }
+      });
     }
     const user = {
       id: fallbackUserId(challenge.phone),
