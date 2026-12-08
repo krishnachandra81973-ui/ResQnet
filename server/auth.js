@@ -49,18 +49,22 @@ function buildFallbackSession(user) {
   };
 }
 function setAuthCookies(res, session) {
-  const secure=process.env.NODE_ENV==='production'?' Secure':'';
-  const sameSite=process.env.NODE_ENV==='production'?'None':'Lax';
-  const accessAge=Math.max(60,Number(session.expires_in)||3600);
-  res.setHeader('Set-Cookie',[
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const sameSite = process.env.NODE_ENV === 'production' ? 'None' : 'Lax';
+  const rawExpiresIn = Number(session.expires_in) || (session.expires_at ? Math.floor(Number(session.expires_at) - Date.now() / 1000) : 3600);
+  const accessAge = Math.max(60, rawExpiresIn || 3600);
+  res.setHeader('Set-Cookie', [
     `resqnet_access=${encodeURIComponent(session.access_token)}; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=${accessAge}${secure}`,
     `resqnet_refresh=${encodeURIComponent(session.refresh_token)}; HttpOnly; SameSite=${sameSite}; Path=/api/auth; Max-Age=2592000${secure}`
   ]);
 }
 function clearAuthCookies(res) {
-  const secure=process.env.NODE_ENV==='production'?' Secure':'';
-  const sameSite=process.env.NODE_ENV==='production'?'None':'Lax';
-  res.setHeader('Set-Cookie',[`resqnet_access=; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=0${secure}`,`resqnet_refresh=; HttpOnly; SameSite=${sameSite}; Path=/api/auth; Max-Age=0${secure}`]);
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  const sameSite = process.env.NODE_ENV === 'production' ? 'None' : 'Lax';
+  res.setHeader('Set-Cookie', [
+    `resqnet_access=; HttpOnly; SameSite=${sameSite}; Path=/; Max-Age=0${secure}`,
+    `resqnet_refresh=; HttpOnly; SameSite=${sameSite}; Path=/api/auth; Max-Age=0${secure}`
+  ]);
 }
 function cookie(req,name) { const part=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(`${name}=`)); return part?decodeURIComponent(part.slice(name.length+1)):''; }
 async function supabaseAuth(path, body) {
@@ -159,6 +163,33 @@ async function sendEmailOtp(email, otp) {
   });
 }
 
+async function findSupabaseAdminUser({ email, phone }) {
+  const { url, key } = getSupabaseAdmin();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const digits = String(phone || '').replace(/[^\d]/g, '');
+  if (!cleanEmail && !digits) return { ok: true, user: null };
+
+  for (let page = 1; page <= 5; page += 1) {
+    const adminRes = await fetch(`${url}/auth/v1/admin/users?page=${page}&per_page=200`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(5000)
+    }).catch(() => null);
+    if (!adminRes?.ok) return { ok: false, user: null };
+    const adminData = await adminRes.json().catch(() => ({}));
+    const users = Array.isArray(adminData.users) ? adminData.users : [];
+    const found = users.find((u) => {
+      const uEmail = String(u.email || '').trim().toLowerCase();
+      const uDigits = String(u.phone || '').replace(/[^\d]/g, '');
+      if (cleanEmail && uEmail === cleanEmail) return true;
+      if (!cleanEmail && digits && uDigits === digits) return true;
+      return false;
+    });
+    if (found) return { ok: true, user: found };
+    if (users.length < 200) break;
+  }
+  return { ok: true, user: null };
+}
+
 async function checkUserAlreadyRegistered({ phone, email }) {
   const digits = String(phone || '').replace(/[^\d]/g, '');
   const cleanEmail = String(email || '').trim().toLowerCase();
@@ -173,20 +204,22 @@ async function checkUserAlreadyRegistered({ phone, email }) {
   }
   const { url, key } = getSupabaseAdmin();
   try {
-    const clauses = [];
-    if (digits) clauses.push(`phone.eq.${digits}`);
-    if (phone) clauses.push(`phone.eq.${phone}`);
-    if (cleanEmail) clauses.push(`email.eq.${cleanEmail}`);
-    if (!clauses.length) return false;
-    const orParam = encodeURIComponent(`(${clauses.join(',')})`);
-    const res = await fetch(`${url}/rest/v1/profiles?or=${orParam}&select=id&limit=1`, {
-      headers: { apikey: key, Authorization: `Bearer ${key}` },
-      signal: AbortSignal.timeout(1500)
-    });
-    if (res.ok) {
-      const rows = await res.json().catch(() => []);
-      return Array.isArray(rows) && rows.length > 0;
+    if (digits || phone) {
+      const clauses = [];
+      if (digits) clauses.push(`phone.eq.${digits}`);
+      if (phone) clauses.push(`phone.eq.${phone}`);
+      const orParam = encodeURIComponent(`(${clauses.join(',')})`);
+      const res = await fetch(`${url}/rest/v1/profiles?or=${orParam}&select=id&limit=1`, {
+        headers: { apikey: key, Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(1500)
+      });
+      if (res.ok) {
+        const rows = await res.json().catch(() => []);
+        if (Array.isArray(rows) && rows.length > 0) return true;
+      }
     }
+    const adminLookup = await findSupabaseAdminUser({ email: cleanEmail, phone });
+    if (adminLookup.ok && adminLookup.user) return true;
   } catch {
     // Fall through if lookup times out; supabaseAdminCreateUser enforces uniqueness
   }
@@ -257,12 +290,12 @@ router.post('/register', async (req, res, next) => {
       });
     }
     const resolvedSupabaseName = (bodyFullName ?? name ?? '').trim();
-    if (!resolvedSupabaseName || !/^\+[1-9]\d{7,14}$/.test(String(phone || '')) || typeof password !== 'string' || password.length < 6) {
+    if (!resolvedSupabaseName || !e164Phone || typeof password !== 'string' || password.length < 6) {
       return res.status(400).json({ ok: false, error: 'Enter your name, phone in +91XXXXXXXXXX format, and a password of at least 6 characters.' });
     }
     const fullName = resolvedSupabaseName;
-    await supabaseAdminCreateUser({ phone, email: cleanEmail || undefined, password, fullName });
-    const result = await supabaseAuth('token?grant_type=password', cleanEmail ? { email: cleanEmail, password } : { phone, password });
+    await supabaseAdminCreateUser({ phone: e164Phone, email: cleanEmail || undefined, password, fullName });
+    const result = await supabaseAuth('token?grant_type=password', cleanEmail ? { email: cleanEmail, password } : { phone: e164Phone, password });
     const supaSession = extractSupabaseSession(result);
     if (!supaSession) {
       return res.status(401).json({ ok: false, error: 'Account created, but automatic sign-in failed.' });
@@ -395,58 +428,44 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({ ok: false, error: 'Enter your Gmail or phone (+91XXXXXXXXXX) and password.' });
     }
     let loginEmail = cleanEmail;
-    const { url, key } = getSupabaseAdmin();
-    if (!loginEmail && e164Phone) {
-      const digits = e164Phone.replace(/[^\d]/g, '');
-      const orParam = encodeURIComponent(`(phone.eq.${digits},phone.eq.${e164Phone})`);
-      const profRes = await fetch(`${url}/rest/v1/profiles?or=${orParam}&select=email&limit=1`, {
-        headers: { apikey: key, Authorization: `Bearer ${key}` },
-        signal: AbortSignal.timeout(1500)
-      }).catch(() => null);
-      if (profRes?.ok) {
-        const rows = await profRes.json().catch(() => []);
-        if (Array.isArray(rows) && rows[0]?.email) loginEmail = rows[0].email;
-      }
-      if (!loginEmail) {
-        const adminRes = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=200`, {
-          headers: { apikey: key, Authorization: `Bearer ${key}` }
-        }).catch(() => null);
-        if (adminRes?.ok) {
-          const adminData = await adminRes.json().catch(() => ({}));
-          const found = (adminData.users || []).find((u) => String(u.phone || '').replace(/[^\d]/g, '') === digits);
-          if (found?.email) loginEmail = found.email;
-        }
-      }
-      if (!loginEmail) {
-        return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
-      }
-    }
-    if (cleanEmail && e164Phone) {
-      const digits = e164Phone.replace(/[^\d]/g, '');
-      const adminRes = await fetch(`${url}/auth/v1/admin/users?page=1&per_page=200`, {
-        headers: { apikey: key, Authorization: `Bearer ${key}` }
-      }).catch(() => null);
-      if (adminRes?.ok) {
-        const adminData = await adminRes.json().catch(() => ({}));
-        const found = (adminData.users || []).find((u) => String(u.email || '').toLowerCase() === cleanEmail);
-        if (!found) {
+    let loginPhone = e164Phone;
+    const digits = e164Phone.replace(/[^\d]/g, '');
+
+    if (cleanEmail) {
+      const adminLookup = await findSupabaseAdminUser({ email: cleanEmail });
+      if (adminLookup.ok) {
+        if (!adminLookup.user) {
           return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
         }
-        const foundDigits = String(found.phone || '').replace(/[^\d]/g, '');
-        if (foundDigits && foundDigits !== digits) {
-          return res.status(401).json({ ok: false, error: 'Phone number does not match the registered account.' });
+        if (digits) {
+          const foundDigits = String(adminLookup.user.phone || '').replace(/[^\d]/g, '');
+          if (foundDigits && foundDigits !== digits) {
+            return res.status(401).json({ ok: false, error: 'Phone number does not match the registered account.' });
+          }
         }
+        loginEmail = adminLookup.user.email || cleanEmail;
+      }
+    } else if (e164Phone) {
+      const adminLookup = await findSupabaseAdminUser({ phone: e164Phone });
+      if (adminLookup.ok) {
+        if (!adminLookup.user) {
+          return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
+        }
+        loginEmail = adminLookup.user.email || '';
+        loginPhone = adminLookup.user.phone || e164Phone;
       }
     }
-    const existsInSupabase = await checkUserAlreadyRegistered({ phone: e164Phone, email: loginEmail });
-    if (!existsInSupabase) {
-      return res.status(404).json({ ok: false, notRegistered: true, error: 'Not registered yet. Please create an account.' });
-    }
+
     let result;
     try {
-      result = await supabaseAuth('token?grant_type=password', { email: loginEmail, password });
+      const credentials = loginEmail ? { email: loginEmail, password } : { phone: loginPhone, password };
+      result = await supabaseAuth('token?grant_type=password', credentials);
     } catch (authErr) {
-      if (authErr?.statusCode === 400 || authErr?.statusCode === 401 || /invalid login credentials|invalid credentials/i.test(String(authErr?.message || ''))) {
+      const errMsg = String(authErr?.message || '');
+      if (/email not confirmed|phone not confirmed/i.test(errMsg)) {
+        return res.status(403).json({ ok: false, error: errMsg });
+      }
+      if (authErr?.statusCode === 400 || authErr?.statusCode === 401 || /invalid login credentials|invalid credentials/i.test(errMsg)) {
         return res.status(401).json({ ok: false, invalidPassword: true, error: 'Incorrect password. Please try again or click Forgot Password.' });
       }
       throw authErr;
@@ -630,9 +649,8 @@ router.get('/me', requireAuth, async (req, res, next) => {
         user: { id: req.user.id, phone: req.user.phone || '', name: fullName, fullName }
       });
     }
-    const { data, error } = await getSupabaseAdmin().from('profiles').select('full_name, phone').eq('id', req.user.id).maybeSingle();
-    if (error) throw error;
-    res.json({ ok: true, user: { id: req.user.id, phone: req.user.phone, name: data?.full_name || req.user.user_metadata?.full_name || '' } });
+    const { data } = await getSupabaseAdmin().from('profiles').select('full_name, phone').eq('id', req.user.id).maybeSingle().catch(() => ({ data: null }));
+    res.json({ ok: true, user: { id: req.user.id, phone: req.user.phone || data?.phone || '', name: data?.full_name || req.user.user_metadata?.full_name || '' } });
   } catch (error) { next(error); }
 });
 export { requireAuth };

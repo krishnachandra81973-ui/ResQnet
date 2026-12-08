@@ -1063,6 +1063,7 @@ function init3DScrollAndAccount() {
     $('account-name').required = accountMode === 'register';
     $('account-email-wrap')?.classList.remove('hidden');
     if ($('account-email')) $('account-email').required = accountMode === 'register';
+    if ($('account-phone')) $('account-phone').required = accountMode === 'register';
     $('account-password').autocomplete = accountMode === 'login' ? 'current-password' : 'new-password';
     $('account-password').minLength = accountMode === 'login' ? 1 : 6;
     $('account-password').placeholder = accountMode === 'login' ? 'Enter password' : 'Create a 6+ character password';
@@ -1260,9 +1261,18 @@ function init3DScrollAndAccount() {
       submitBtn.textContent = accountMode === 'login' ? 'Signing In...' : 'Sending OTP...';
     }
     try {
-      if (!/^\+[1-9]\d{7,14}$/.test(phone)) throw new Error('Enter your number in international format, for example +919876543210.');
-      if (accountMode === 'register' && (!name || password.length < 6)) throw new Error('Enter your name and a password with at least 6 characters.');
-      if (accountMode === 'register' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid Gmail address for OTP verification.');
+      const rawPhone = $('account-phone')?.value.trim() || '';
+      const hasValidPhone = /^\+[1-9]\d{7,14}$/.test(phone);
+      const hasValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+      if (accountMode === 'register') {
+        if (!hasValidPhone) throw new Error('Enter your number in international format, for example +919876543210.');
+        if (!name || password.length < 6) throw new Error('Enter your name and a password with at least 6 characters.');
+        if (!hasValidEmail) throw new Error('Enter a valid Gmail address for OTP verification.');
+      } else {
+        if (rawPhone && !hasValidPhone) throw new Error('Enter your number in international format, for example +919876543210.');
+        if (!hasValidEmail && !hasValidPhone) throw new Error('Enter your registered Gmail or phone (+91XXXXXXXXXX).');
+        if (!password) throw new Error('Enter your password.');
+      }
       const result = await apiJson(accountMode === 'login' ? '/api/auth/login' : '/api/auth/register', {
         method: 'POST', body: JSON.stringify(accountMode === 'login' ? { email, phone, password } : { name, email, phone, password })
       });
@@ -1278,7 +1288,7 @@ function init3DScrollAndAccount() {
         return;
       }
       if (!result.session) throw new Error('Authentication succeeded without a session.');
-      const account = { name: result.user?.name || name, phone };
+      const account = { name: result.user?.name || name || 'Account', phone: result.user?.phone || phone };
       localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
       errEl.classList.add('hidden');
       const authModal = $('auth-modal');

@@ -120,7 +120,7 @@ export async function requireAuth(req,_res,next) {
     if (process.env.NODE_ENV==='test' && process.env.ALLOW_INSECURE_TEST_AUTH==='true') { req.user={id:'test-user'}; return next(); }
     const header=req.headers.authorization||'';
     const bearer=header.match(/^Bearer\s+(.+)$/i)?.[1];
-    const cookies=Object.fromEntries(String(req.headers.cookie||'').split(';').map((part)=>part.trim()).filter(Boolean).map((part)=>{const i=part.indexOf('=');return [part.slice(0,i),decodeURIComponent(part.slice(i+1))];}));
+    const cookies=Object.fromEntries(String(req.headers.cookie||'').split(';').map((part)=>part.trim()).filter(Boolean).map((part)=>{const i=part.indexOf('=');if(i<=0)return null;const val=part.slice(i+1);try{return[part.slice(0,i),decodeURIComponent(val)];}catch{return[part.slice(0,i),val];}}).filter(Boolean));
     const token=bearer||cookies.resqnet_access||cookies.resqnet_access_token;
     if (!token) throw restError('Authentication required. Sign in to continue.',401);
     if (!isSupabaseConfigured()) {
