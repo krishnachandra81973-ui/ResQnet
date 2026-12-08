@@ -193,6 +193,12 @@ async function checkUserAlreadyRegistered({ phone, email }) {
   return false;
 }
 
+function extractSupabaseSession(result) {
+  const s = result?.session || result;
+  if (!s?.access_token || !s?.refresh_token || !result?.user?.id) return null;
+  return s;
+}
+
 router.post('/register', async (req, res, next) => {
   try {
     const { name, fullName: bodyFullName, phone, email, password } = req.body || {};
@@ -256,16 +262,17 @@ router.post('/register', async (req, res, next) => {
     }
     const fullName = resolvedSupabaseName;
     await supabaseAdminCreateUser({ phone, email: cleanEmail || undefined, password, fullName });
-    const result = await supabaseAuth('token?grant_type=password', { phone, password });
-    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+    const result = await supabaseAuth('token?grant_type=password', cleanEmail ? { email: cleanEmail, password } : { phone, password });
+    const supaSession = extractSupabaseSession(result);
+    if (!supaSession) {
       return res.status(401).json({ ok: false, error: 'Account created, but automatic sign-in failed.' });
     }
-    setAuthCookies(res, result.session);
+    setAuthCookies(res, supaSession);
     res.status(201).json({
       ok: true,
       verificationRequired: false,
       message: 'Account created and signed in.',
-      session: { expires_at: result.session.expires_at },
+      session: { expires_at: supaSession.expires_at },
       user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || fullName }
     });
   } catch (error) { next(error); }
@@ -288,15 +295,16 @@ router.post('/verify-email', async (req, res, next) => {
         }
       }
       const result = await supabaseAuth('token?grant_type=password', { email: challenge.email, password: challenge.password });
-      if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+      const supaSession = extractSupabaseSession(result);
+      if (!supaSession) {
         return res.status(401).json({ ok: false, error: 'Gmail verified, but Supabase sign-in failed.' });
       }
-      setAuthCookies(res, result.session);
+      setAuthCookies(res, supaSession);
       return res.status(200).json({
         ok: true,
         verificationRequired: false,
         message: 'Gmail verified and signed in to Supabase.',
-        session: { expires_at: result.session.expires_at },
+        session: { expires_at: supaSession.expires_at },
         user: { id: result.user.id, phone: result.user.phone, name: result.user.user_metadata?.full_name || challenge.fullName }
       });
     }
@@ -443,7 +451,8 @@ router.post('/login', async (req, res, next) => {
       }
       throw authErr;
     }
-    if (!result.session?.access_token || !result.session?.refresh_token || !result.user?.id) {
+    const supaSession = extractSupabaseSession(result);
+    if (!supaSession) {
       return res.status(401).json({ ok: false, invalidPassword: true, error: 'Incorrect password. Please try again or click Forgot Password.' });
     }
     if (e164Phone && result.user?.phone) {
@@ -453,10 +462,10 @@ router.post('/login', async (req, res, next) => {
         return res.status(401).json({ ok: false, error: 'Phone number does not match the registered account.' });
       }
     }
-    setAuthCookies(res, result.session);
+    setAuthCookies(res, supaSession);
     res.json({
       ok: true,
-      session: { expires_at: result.session.expires_at },
+      session: { expires_at: supaSession.expires_at },
       user: { id: result.user.id, phone: result.user.phone, email: result.user.email || cleanEmail || '', name: result.user.user_metadata?.full_name || '' }
     });
   } catch (error) { next(error); }
