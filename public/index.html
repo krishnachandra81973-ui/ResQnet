@@ -195,7 +195,7 @@
       <!-- 2 Clean App Tabs (visible only after login, toggled by app.js) -->
       <nav id="main-nav" class="hidden order-3 sm:order-2 w-full sm:w-auto flex items-center bg-[#360d22]/80 p-1 rounded-2xl border border-rose-300/25" aria-label="Views">
         <button data-tab="setup" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-rose-100/80 hover:text-white">
-          1. Guardian Setup
+          1. Dashboard &amp; Setup
         </button>
         <button data-tab="live" class="tab-btn flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all whitespace-nowrap text-rose-100/80 hover:text-white">
           2. Live Alert &amp; Google Map
@@ -403,7 +403,7 @@
             <div class="space-y-2.5">
               <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-bold shadow-md flex items-center justify-center font-mono">06</div>
               <h3 class="text-sm font-bold text-white">Dual-Circle Escalation</h3>
-              <p class="text-xs text-rose-100/90 leading-relaxed">Alerts Circle 1 &amp; Circle 2 simultaneously via Ghost Dispatch, SMS, and automated voice call.</p>
+              <p class="text-xs text-rose-100/90 leading-relaxed">Alerts Circle 1, Circle 2 &amp; Additional Contacts simultaneously via Ghost Dispatch, SMS, Guardian Loud Siren Alarm, and ntfy.sh alerts.</p>
             </div>
             <span class="self-start px-2.5 py-0.5 rounded-full text-[10px] font-mono font-semibold bg-white/15 text-rose-100 border border-rose-200/30">Circle 1 &amp; 2</span>
           </div>
@@ -678,8 +678,61 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 1: GUARDIAN SETUP (MEDIUM ROSY-PINK CARDS) ==================== -->
+    <!-- ==================== TAB 1: DASHBOARD & GUARDIAN SETUP (MEDIUM ROSY-PINK CARDS) ==================== -->
     <section id="view-setup" class="tab-view hidden space-y-6">
+
+      <!-- Guardian Dashboard Overview (uses <section> so #view-setup > div:nth-of-type(2) > div:nth-of-type(2) stays exact) -->
+      <section id="guardian-dashboard-overview" class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <p class="text-[11px] font-mono font-bold uppercase tracking-widest text-rose-200">Guardian Protection Dashboard</p>
+            <h2 class="text-base sm:text-lg font-extrabold text-white">Live Readiness &amp; Multi-Contact Overview</h2>
+          </div>
+          <span id="dash-readiness-badge" class="self-start sm:self-auto px-3 py-1 rounded-full text-[11px] font-mono font-semibold bg-white/15 text-rose-100 border border-rose-200/30">
+            Ready to Configure
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div class="glass-sub rounded-2xl p-3.5 space-y-1">
+            <span class="block text-[10px] font-mono uppercase tracking-wider text-rose-200/80">Guardian Contacts</span>
+            <div id="dash-contacts-count" class="text-sm font-extrabold text-white flex items-center gap-1.5">
+              <span>0 Saved</span>
+            </div>
+            <p class="text-[11px] text-rose-100/80">Circle 1, Circle 2 &amp; extra phones</p>
+          </div>
+
+          <div class="glass-sub rounded-2xl p-3.5 space-y-1">
+            <span class="block text-[10px] font-mono uppercase tracking-wider text-rose-200/80">Voice Shield &amp; Phrase</span>
+            <div id="dash-voice-status" class="text-sm font-extrabold text-white">Standby</div>
+            <p id="dash-wake-phrase" class="text-[11px] font-mono text-rose-200 truncate">Phrase: "Check the blue notebook"</p>
+          </div>
+
+          <div class="glass-sub rounded-2xl p-3.5 space-y-1">
+            <span class="block text-[10px] font-mono uppercase tracking-wider text-rose-200/80">Persistent Alert (ntfy &amp; Push)</span>
+            <div id="dash-alert-status" class="text-sm font-extrabold text-white">Optional</div>
+            <p class="text-[11px] text-rose-100/80">Loud Siren + Browser + ntfy.sh</p>
+          </div>
+
+          <div class="glass-sub rounded-2xl p-3.5 flex flex-col justify-between gap-2">
+            <span class="block text-[10px] font-mono uppercase tracking-wider text-rose-200/80">Quick Safety Actions</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button id="dash-btn-open-lock" type="button" class="px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-[11px] font-semibold transition">
+                Covert Lock
+              </button>
+              <button id="dash-btn-open-live" type="button" class="px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-[11px] font-semibold transition">
+                Live Alert &amp; Safe Places
+              </button>
+              <button id="dash-btn-test-siren" type="button" class="px-2.5 py-1 rounded-xl bg-rose-500/30 hover:bg-rose-500/45 border border-rose-300/40 text-white text-[11px] font-semibold transition">
+                Test Siren
+              </button>
+              <a href="tel:112" class="px-2.5 py-1 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-300/40 text-emerald-100 text-[11px] font-bold transition">
+                Call 112
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- Step 1: Permissions (Saved Once Granted) -->
       <div class="glass-card rounded-3xl p-5 sm:p-6">
@@ -746,16 +799,57 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label class="block text-xs font-semibold text-rose-100/90 mb-1.5">Circle 1 (Primary Contact)</label>
-                <input id="input-circle1" type="tel" placeholder="enter number"
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <label for="input-circle1" class="block text-xs font-semibold text-rose-100/90">Circle 1 (Primary Contact)</label>
+                  <span id="tick-circle1" class="contact-saved-tick hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                    <span>Saved</span>
+                  </span>
+                </div>
+                <input id="input-circle1" type="tel" placeholder="enter number (e.g. +919876543210)"
                   class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#3b0e24]/80 border border-rose-300/35 text-xs text-white placeholder-rose-200/60 focus:outline-none focus:border-rose-300 focus:ring-2 focus:ring-rose-400/30 transition" />
               </div>
               <div>
-                <label class="block text-xs font-semibold text-rose-100/90 mb-1.5">Circle 2 (Secondary Contact)</label>
-                <input id="input-circle2" type="tel" placeholder="enter number"
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <label for="input-circle2" class="block text-xs font-semibold text-rose-100/90">Circle 2 (Secondary Contact)</label>
+                  <span id="tick-circle2" class="contact-saved-tick hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+                    <span>Saved</span>
+                  </span>
+                </div>
+                <input id="input-circle2" type="tel" placeholder="enter number (e.g. +919876543211)"
                   class="w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl bg-[#3b0e24]/80 border border-rose-300/35 text-xs text-white placeholder-rose-200/60 focus:outline-none focus:border-rose-300 focus:ring-2 focus:ring-rose-400/30 transition" />
               </div>
             </div>
+
+            <!-- Additional Guardian & Phone Contacts (>2 contacts) -->
+            <div class="glass-sub rounded-2xl p-3.5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 class="text-xs font-bold text-white">Additional Guardian &amp; Phone Contacts</h3>
+                  <p class="text-[11px] text-rose-100/80">Add more than 2 contacts — each contact receives live SOS SMS &amp; tracking alerts.</p>
+                </div>
+                <button id="btn-add-contact" type="button" class="min-h-[36px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-bold transition whitespace-nowrap">
+                  + Add Additional Phone Contact
+                </button>
+              </div>
+              <div id="additional-contacts-list" class="space-y-2.5"></div>
+            </div>
+
+            <!-- Optional ntfy.sh Topic for High-Priority Persistent Guardian Alerts -->
+            <div class="glass-sub rounded-2xl p-3.5 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="input-ntfy-topic" class="block text-xs font-bold text-white">Optional High-Priority ntfy.sh Topic</label>
+                <a id="ntfy-subscribe-link" href="https://ntfy.sh/" target="_blank" rel="noopener noreferrer" class="hidden text-[11px] font-mono text-emerald-200 hover:text-white underline">
+                  Subscribe on ntfy.sh
+                </a>
+              </div>
+              <input id="input-ntfy-topic" type="text" placeholder="e.g. resqnet-guardian-alerts (letters, numbers, - or _)"
+                class="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#3b0e24]/80 border border-rose-300/35 text-xs font-mono text-white placeholder-rose-200/60 focus:outline-none focus:border-rose-300 focus:ring-2 focus:ring-rose-400/30 transition" />
+              <p class="text-[11px] text-rose-100/80">Guardians subscribed to this free ntfy.sh topic receive urgent loud push alerts even when away from the browser.</p>
+            </div>
+
+            <p id="config-error" class="hidden text-xs font-semibold text-amber-200 bg-rose-950/60 border border-rose-300/35 rounded-xl px-3 py-2"></p>
 
             <button type="submit" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:brightness-110 text-white text-xs sm:text-sm font-bold transition-all shadow-md">
               Save Wake-Phrase &amp; Circle Config
@@ -787,7 +881,12 @@
           </div>
 
           <div class="space-y-2.5">
-            <button id="btn-activate-lock" type="button" class="hidden" aria-hidden="true"></button>
+            <button id="btn-activate-lock" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-bold transition-all flex items-center justify-center gap-2">
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+              <span>Covert Lock Screen</span>
+            </button>
 
             <button id="btn-toggle-voice-shield" type="button" class="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:brightness-110 text-white text-xs sm:text-sm font-extrabold transition-all shadow-lg shadow-rose-500/30 flex items-center justify-center gap-2">
               <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -798,7 +897,7 @@
             </button>
 
             <button id="btn-test-voice" type="button" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-semibold transition-all">
-              Test Voice Phrase (Send "help me now" + GPS)
+              Test Voice Phrase (Display Lock &amp; Send SOS)
             </button>
 
             <p class="text-[11px] text-rose-100/80 leading-relaxed text-center pt-0.5">
@@ -811,9 +910,40 @@
 
     <!-- ==================== TAB 2: LIVE ALERT & GOOGLE MAP (MEDIUM ROSY-PINK CARDS) ==================== -->
     <section id="view-live" class="tab-view hidden space-y-6">
-      <!-- Connection & Action Bar (hidden visually, preserved in DOM for app.js) -->
-      <div class="hidden glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div class="flex flex-wrap items-center gap-2.5">
+      <!-- Guardian Loud Siren Alarm & Persistent Alert Banner -->
+      <div id="guardian-alarm-banner" class="glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="guardian-alarm-state" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-white/15 text-rose-100 border border-rose-200/30">
+              SIREN STANDBY
+            </span>
+            <span id="guardian-alarm-tier-label" class="text-xs font-mono text-rose-100/90">Guardian Monitor Ready</span>
+            <span id="guardian-alarm-elapsed" class="hidden text-xs font-mono text-amber-200">00:00</span>
+          </div>
+          <p id="guardian-alarm-hint" class="text-xs text-rose-100/90">
+            Plays a loud WebAudio siren, triggers vibration, and sends a persistent browser notification when SOS activates in Guardian view.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-unmute-siren" type="button" class="hidden min-h-[40px] px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-md animate-pulse">
+            Tap to Unmute Loud Siren
+          </button>
+          <button id="btn-acknowledge-alarm" type="button" class="hidden min-h-[40px] px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shadow-md">
+            Acknowledge &amp; Mute Siren
+          </button>
+          <button id="btn-test-siren" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-rose-500/30 hover:bg-rose-500/45 border border-rose-300/45 text-white text-xs font-bold transition">
+            Test Guardian Siren
+          </button>
+          <button id="btn-enable-notifications" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-semibold transition">
+            Enable Persistent Alerts
+          </button>
+        </div>
+      </div>
+
+      <!-- Connection & Action Bar -->
+      <div id="live-action-bar" class="glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div id="live-owner-controls" class="flex flex-wrap items-center gap-2.5">
           <span class="text-xs text-rose-100/90 font-semibold">Session Token:</span>
           <input id="guardian-token-input" type="text" placeholder="Auto-filled on SOS or paste token"
             class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-[#3b0e24]/80 border border-rose-300/35 text-xs font-mono text-white placeholder-rose-200/60 w-48 sm:w-56 focus:outline-none focus:border-rose-300" />
@@ -827,17 +957,25 @@
           <span id="guardian-tier-badge" class="px-3 py-1.5 rounded-full text-xs font-mono font-semibold border">
             IDLE
           </span>
-          <button id="btn-guardian-checkin" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-semibold transition-all">
+          <button id="btn-copy-track-link" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-semibold transition-all">
+            Copy Track Link
+          </button>
+          <a id="btn-call-112" href="tel:112" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-emerald-500/25 hover:bg-emerald-500/40 border border-emerald-400/40 text-emerald-100 text-xs font-bold transition-all inline-flex items-center">
+            Call 112
+          </a>
+          <button id="btn-guardian-checkin" type="button" class="owner-only-control min-h-[40px] px-3.5 py-2 rounded-2xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-semibold transition-all">
             Disguised Check-In
           </button>
-          <button id="btn-guardian-tier3" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:brightness-110 text-white text-xs font-bold transition-all shadow-md">
+          <button id="btn-guardian-tier3" type="button" class="owner-only-control min-h-[40px] px-3.5 py-2 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:brightness-110 text-white text-xs font-bold transition-all shadow-md">
             Escalate Tier 3
           </button>
-          <button id="btn-guardian-disarm" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-xs font-semibold transition-all">
+          <button id="btn-guardian-disarm" type="button" class="owner-only-control min-h-[40px] px-3.5 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/35 text-emerald-200 text-xs font-semibold transition-all">
             Disarm
           </button>
         </div>
       </div>
+
+      <p id="live-action-error" class="hidden text-xs font-semibold text-amber-200 bg-rose-950/70 border border-rose-300/35 rounded-2xl px-4 py-2.5"></p>
 
       <!-- Sent Emergency Message Banner -->
       <div class="glass-card rounded-3xl p-5 space-y-2.5">
@@ -894,6 +1032,47 @@
           </div>
           <div id="guardian-dispatch-feed" class="space-y-2.5 max-h-96 overflow-y-auto scrollbar-thin text-xs text-white">
             <p class="text-rose-100/85 font-mono">Waiting for server dispatch events...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Nearest Safe Places (Police & Emergency) -->
+      <div id="safe-places-card" class="glass-card rounded-3xl p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-sm sm:text-base font-bold text-white">Nearest Safe Places (Police &amp; Emergency)</h3>
+              <span id="safe-places-status" class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/15 text-rose-100 border border-rose-200/30">
+                Waiting for GPS
+              </span>
+            </div>
+            <p class="text-xs text-rose-100/85 mt-1">Live nearby police stations, hospitals, clinics, and fire stations around the active SOS location.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-filter="all" class="safe-places-filter-btn min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold border bg-gradient-to-r from-rose-500 to-pink-600 text-white border-rose-300/50">
+                All
+              </button>
+              <button type="button" data-filter="police" class="safe-places-filter-btn min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold border bg-white/10 text-rose-100/90 border-rose-200/25 hover:bg-white/20">
+                Police
+              </button>
+              <button type="button" data-filter="medical" class="safe-places-filter-btn min-h-[32px] px-3 py-1 rounded-full text-[11px] font-semibold border bg-white/10 text-rose-100/90 border-rose-200/25 hover:bg-white/20">
+                Medical
+              </button>
+            </div>
+            <button id="btn-refresh-safe-places" type="button" class="min-h-[34px] px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-rose-200/35 text-white text-xs font-semibold transition">
+              Refresh
+            </button>
+            <button id="btn-reset-map-victim" type="button" class="hidden min-h-[34px] px-3 py-1.5 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-300/45 text-amber-100 text-xs font-bold transition">
+              Back to Victim GPS
+            </button>
+          </div>
+        </div>
+
+        <div id="safe-places-list" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div class="glass-sub rounded-2xl p-4 text-xs text-rose-100/90 font-mono">
+            Waiting for GPS coordinates to look up nearby police stations &amp; hospitals...
           </div>
         </div>
       </div>
@@ -968,7 +1147,7 @@
           <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/15 text-rose-100 border border-rose-200/30">Screen-Off Wake</span>
         </div>
         <p class="text-xs text-rose-100/90 leading-relaxed">
-          Install the compiled <strong class="text-white">ResQnet.apk</strong> directly (includes <code class="text-rose-200 font-mono">SEND_SMS</code>, <code class="text-rose-200 font-mono">CALL_PHONE</code> + locked-screen voice service).
+          Install the compiled <strong class="text-white">ResQnet.apk</strong> directly (includes <code class="text-rose-200 font-mono">SEND_SMS</code> + locked-screen voice service).
         </p>
         <div class="flex flex-col gap-2">
           <a href="/downloads/ResQnet.apk" download="ResQnet.apk" class="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:brightness-110 text-white text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2">
@@ -1183,6 +1362,6 @@
   </script>
 
   <script>window.RESQNET_API_BASE = "";</script>
-  <script type="module" src="/js/app.js?v=10"></script>
+  <script type="module" src="/js/app.js?v=11"></script>
 </body>
 </html>

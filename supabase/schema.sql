@@ -6,6 +6,8 @@ create table if not exists public.profiles (
  created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
 alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists wake_phrase text;
+alter table public.profiles add column if not exists ntfy_topic text;
 create table if not exists public.emergency_contacts (
  id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade,
  name text not null, phone text not null,
@@ -113,7 +115,7 @@ create table if not exists public.notification_outbox (
   session_id uuid not null references public.sos_sessions(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   tier text not null,
-  channel text not null check (channel in ('sms','whatsapp','email','webhook')),
+  channel text not null check (channel in ('sms','whatsapp','email','webhook','ntfy')),
   recipient text not null,
   payload jsonb not null,
   status text not null default 'PENDING' check (status in ('PENDING','PROCESSING','SENT','DELIVERED','FAILED')),
@@ -128,6 +130,26 @@ create table if not exists public.notification_outbox (
 );
 create index if not exists notification_outbox_pending_idx
   on public.notification_outbox(next_attempt_at) where status in ('PENDING','FAILED');
+do $$
+declare
+  constraint_name text;
+begin
+  for constraint_name in
+    select c.conname
+    from pg_constraint c
+    join pg_class t on c.conrelid = t.oid
+    join pg_namespace n on t.relnamespace = n.oid
+    where n.nspname = 'public'
+      and t.relname = 'notification_outbox'
+      and c.contype = 'c'
+      and pg_get_constraintdef(c.oid) ilike '%channel%'
+  loop
+    execute format('alter table public.notification_outbox drop constraint if exists %I', constraint_name);
+  end loop;
+  alter table public.notification_outbox
+    add constraint notification_outbox_channel_check
+    check (channel in ('sms','whatsapp','email','webhook','ntfy'));
+end $$;
 create index if not exists notification_outbox_session_idx
   on public.notification_outbox(session_id, created_at desc);
 alter table public.notification_outbox enable row level security;

@@ -13,7 +13,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
-import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -379,36 +378,7 @@ class ResQnetWakeService : Service(), RecognitionListener {
 
     private fun dispatchLocalAlerts(location: Location?) {
         sendDirectSimSms(location)
-        placeEmergencyVoiceCall()
         postArmToServer(location)
-    }
-
-    private fun placeEmergencyVoiceCall() {
-        if (ActivityCompat.checkSelfPermission(
-                this,
-                Manifest.permission.CALL_PHONE
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val rawCircle1 = prefs.getString(KEY_CIRCLE1_PHONE, null)
-            ?.split(",")
-            ?.firstOrNull()
-            ?.trim()
-            .orEmpty()
-        val circle1 = normalizePhoneForSms(rawCircle1)
-        if (circle1.isBlank()) return
-
-        try {
-            val callIntent = Intent(Intent.ACTION_CALL, Uri.parse("tel:$circle1")).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(callIntent)
-        } catch (_: Exception) {
-            // Fail silently to preserve covert operation.
-        }
     }
 
     private fun normalizePhoneForSms(raw: String): String {

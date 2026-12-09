@@ -61,6 +61,13 @@ class RestQuery {
   eq(column,value) { this.filters.push(`${encodeURIComponent(column)}=eq.${encodeURIComponent(String(value))}`); return this; }
   gt(column,value) { this.filters.push(`${encodeURIComponent(column)}=gt.${encodeURIComponent(String(value))}`); return this; }
   is(column,value) { this.filters.push(`${encodeURIComponent(column)}=is.${value===null?'null':String(value)}`); return this; }
+  in(column,values) {
+    const list=Array.isArray(values)?values:[];
+    if (!list.length) { this.filters.push(`${encodeURIComponent(column)}=in.()`); return this; }
+    const encoded=list.map((v)=>{ const s=String(v); return /^[A-Za-z0-9_.-]+$/.test(s)?s:`"${s.replace(/\\/g,'\\\\').replace(/"/g,'\\"')}"`; }).join(',');
+    this.filters.push(`${encodeURIComponent(column)}=in.(${encoded})`);
+    return this;
+  }
   order(column,{ascending=true}={}) { this.sort=`${column}.${ascending?'asc':'desc'}`; return this; }
   limit(value) { this.rowLimit=value; return this; }
   maybeSingle() { this.cardinality='maybe'; return this.execute(); }
@@ -75,7 +82,7 @@ class RestQuery {
     if (this.method==='PATCH' || this.method==='DELETE') headers.Prefer=this.returning?'return=representation':'return=minimal';
     const response=await fetch(url,{method:this.method,headers,body:this.payload==null?undefined:JSON.stringify(this.payload)});
     const raw=await response.text(); let data=null; try { data=raw?JSON.parse(raw):null; } catch { data=raw; }
-    if (!response.ok) return {data:null,error:{message:data?.message||data?.error||`Supabase REST error ${response.status}`,status:response.status}};
+    if (!response.ok) return {data:null,error:{message:data?.message||data?.error||`Supabase REST error ${response.status}`,status:response.status,code:data?.code||null}};
     if (this.cardinality!=='many' && Array.isArray(data)) {
       if (!data.length && this.cardinality==='maybe') data=null;
       else if (data.length===1) data=data[0];
@@ -100,7 +107,7 @@ class SupabaseRestClient {
         body:JSON.stringify(args), signal:controller.signal
       });
       const raw=await response.text(); let data=null; try { data=raw?JSON.parse(raw):null; } catch { data=raw; }
-      return response.ok?{data,error:null}:{data:null,error:{message:data?.message||data?.error||`Supabase RPC error ${response.status}`,status:response.status}};
+      return response.ok?{data,error:null}:{data:null,error:{message:data?.message||data?.error||`Supabase RPC error ${response.status}`,status:response.status,code:data?.code||null}};
     } finally { clearTimeout(timeout); }
   }
 }

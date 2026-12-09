@@ -5,6 +5,8 @@ import {
 } from './crypto.js';
 import { EdgeEngine } from './edgeEngine.js';
 import { GoogleMapView } from './map.js';
+import { SirenAlarmController, showPersistentGuardianNotification } from './sirenAlarm.js';
+import { SafePlacesController, escapeHtml, sanitizeHttpUrl } from './safePlaces.js';
 
 const PERM_STORAGE_KEY = 'resqnet_permissions';
 const GPS_STORAGE_KEY = 'resqnet_last_gps';
@@ -28,6 +30,11 @@ const state = {
   gpsWatchId: null,
   wakeLock: null,
   isArmed: false,
+  guardianMonitorActive: false,
+  mapPinnedToPlace: false,
+  savedContactsCount: 0,
+  ntfyTopic: '',
+  alarmElapsedTimer: null,
   lastRealGps: null,
   latestPosition: null,
   initialLocation: null,
@@ -39,6 +46,115 @@ const googleMap = new GoogleMapView('google-map-iframe', 'google-maps-link');
 
 // ==================== DOM HELPERS ====================
 const $ = (id) => document.getElementById(id);
+
+function isCovertLockVisible() {
+  const overlay = $('covert-lock-overlay');
+  return Boolean(overlay && !overlay.classList.contains('hidden'));
+}
+
+function renderGuardianAlarmBanner(alarm) {
+  const banner = $('guardian-alarm-banner');
+  const stateBadge = $('guardian-alarm-state');
+  const tierLabel = $('guardian-alarm-tier-label');
+  const elapsedEl = $('guardian-alarm-elapsed');
+  const hintEl = $('guardian-alarm-hint');
+  const btnUnmute = $('btn-unmute-siren');
+  const btnAck = $('btn-acknowledge-alarm');
+  if (!banner) return;
+
+  if (state.alarmElapsedTimer) {
+    clearInterval(state.alarmElapsedTimer);
+    state.alarmElapsedTimer = null;
+  }
+
+  if (!alarm?.isActive) {
+    banner.className = 'glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4';
+    if (stateBadge) {
+      stateBadge.textContent = 'SIREN STANDBY';
+      stateBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-white/15 text-rose-100 border border-rose-200/30';
+    }
+    if (tierLabel) tierLabel.textContent = 'Guardian Monitor Ready';
+    elapsedEl?.classList.add('hidden');
+    if (hintEl) {
+      hintEl.textContent = 'Plays a loud WebAudio siren, triggers vibration, and sends a persistent browser notification when SOS activates in Guardian view.';
+    }
+    btnUnmute?.classList.add('hidden');
+    btnAck?.classList.add('hidden');
+    return;
+  }
+
+  const updateElapsed = () => {
+    if (!elapsedEl || !alarm.startedAt) return;
+    const secs = Math.max(0, Math.floor((Date.now() - alarm.startedAt) / 1000));
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(secs % 60).padStart(2, '0');
+    elapsedEl.textContent = `${mm}:${ss}`;
+  };
+  elapsedEl?.classList.remove('hidden');
+  updateElapsed();
+  state.alarmElapsedTimer = setInterval(updateElapsed, 1000);
+
+  if (tierLabel) {
+    tierLabel.textContent = alarm.isTestMode
+      ? 'Siren Audio Test Active'
+      : `SOS Active: ${alarm.currentTier || 'TIER_1_SILENT_WATCH'}`;
+  }
+
+  if (alarm.isMuted) {
+    banner.className = 'glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-emerald-400/50';
+    if (stateBadge) {
+      stateBadge.textContent = 'ACKNOWLEDGED & MUTED';
+      stateBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/45';
+    }
+    if (hintEl) {
+      hintEl.textContent = 'Siren & vibration silenced for this tier. Alarm will automatically re-trigger if the SOS escalates to a higher tier.';
+    }
+    btnUnmute?.classList.add('hidden');
+    btnAck?.classList.add('hidden');
+  } else if (alarm.needsGesture) {
+    banner.className = 'glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ring-2 ring-amber-400';
+    if (stateBadge) {
+      stateBadge.textContent = 'TAP TO UNMUTE';
+      stateBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-amber-500 text-slate-950 border border-amber-300 animate-pulse';
+    }
+    if (hintEl) {
+      hintEl.textContent = 'Browser blocked autoplay audio before tap. Click "Tap to Unmute Loud Siren" to sound the guardian alarm.';
+    }
+    btnUnmute?.classList.remove('hidden');
+    btnAck?.classList.remove('hidden');
+  } else {
+    banner.className = 'rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-gradient-to-r from-rose-700/95 via-red-700/95 to-rose-800/95 border border-rose-300/70 shadow-2xl shadow-rose-950/60';
+    if (stateBadge) {
+      stateBadge.textContent = 'SIREN ACTIVE';
+      stateBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-white text-rose-800 border border-rose-200 animate-pulse';
+    }
+    if (hintEl) {
+      hintEl.textContent = 'Guardian loud siren alarm & vibration active! Click Acknowledge & Mute Siren once you have seen the alert.';
+    }
+    btnUnmute?.classList.add('hidden');
+    btnAck?.classList.remove('hidden');
+  }
+}
+
+const sirenAlarm = new SirenAlarmController({
+  onStateChange: renderGuardianAlarmBanner,
+});
+
+const safePlaces = new SafePlacesController({
+  apiBase: API_BASE,
+  onShowOnMap: (place) => {
+    const lat = Number(place?.lat);
+    const lng = Number(place?.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    state.mapPinnedToPlace = true;
+    $('btn-reset-map-victim')?.classList.remove('hidden');
+    googleMap.updateLocation(lat, lng);
+    if ($('guardian-gps-readout')) {
+      $('guardian-gps-readout').textContent = `Pinned Safe Place: ${place.name || place.categoryLabel || 'Safe Place'} (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+    }
+    $('google-map-iframe')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  },
+});
 
 function setTierBadge(el, tier) {
   if (!el) return;
@@ -110,9 +226,14 @@ function saveRealGps(gps) {
   updateGpsReadouts(gps);
 }
 
-function updateLiveMap(lat, lng) {
-  if (typeof lat !== 'number' || typeof lng !== 'number') return;
-  googleMap.updateLocation(lat, lng);
+function updateLiveMap(lat, lng, { forceCenter = false } = {}) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  if (!state.mapPinnedToPlace || forceCenter) {
+    googleMap.updateLocation(lat, lng);
+  }
+  if (state.activeTab === 'live' || state.token || state.guardianMonitorActive) {
+    void safePlaces.load(lat, lng);
+  }
 }
 
 function formatLocReadout(loc) {
@@ -125,10 +246,13 @@ function formatLocReadout(loc) {
 
 function updateGpsReadouts(gps) {
   if (!gps) return;
-  const setupText = `GPS: ${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)} (±${gps.accuracy || 10}m)`;
+  const lat = Number(gps.lat);
+  const lng = Number(gps.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  const setupText = `GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)} (±${gps.accuracy || 10}m)`;
   if ($('setup-gps-readout')) $('setup-gps-readout').textContent = setupText;
   const formatted = formatLocReadout(gps);
-  if ($('guardian-gps-readout') && formatted) {
+  if ($('guardian-gps-readout') && formatted && !state.mapPinnedToPlace) {
     $('guardian-gps-readout').textContent = `Live GPS: ${formatted}`;
   }
   if ($('live-current-loc') && formatted) {
@@ -138,7 +262,7 @@ function updateGpsReadouts(gps) {
     const initFormatted = formatLocReadout(state.initialLocation);
     if (initFormatted) $('live-initial-loc').textContent = initFormatted;
   }
-  updateLiveMap(Number(gps.lat), Number(gps.lng));
+  updateLiveMap(lat, lng);
 }
 
 function startRealGpsWatcher() {
@@ -278,6 +402,29 @@ async function releaseWakeLock() {
   }
 }
 
+// ==================== COVERT LOCK SCREEN HELPERS ====================
+async function showCovertLockScreen() {
+  // Victim covert invariant: NEVER fire sirens, vibrations, or SOS popups on victim lock screen
+  state.guardianMonitorActive = false;
+  sirenAlarm.stop();
+  const overlay = $('covert-lock-overlay');
+  if (overlay) {
+    overlay.classList.remove('hidden');
+    overlay.classList.add('flex');
+  }
+  updateLockClocks();
+  await acquireWakeLock();
+}
+
+async function hideCovertLockScreen() {
+  const overlay = $('covert-lock-overlay');
+  if (overlay) {
+    overlay.classList.add('hidden');
+    overlay.classList.remove('flex');
+  }
+  await releaseWakeLock();
+}
+
 // ==================== VOICE ENGINE ====================
 const edgeEngine = new EdgeEngine({
   onUpdate: (stats) => {
@@ -314,52 +461,268 @@ const edgeEngine = new EdgeEngine({
         ? 'Stop Voice Shield'
         : 'Start Voice Shield (Live Mic)';
     }
+    updateDashboardOverview();
   },
   onWakePhraseMatch: async (evt) => {
+    // Immediately display realistic covert phone lock screen with zero SOS indicators
+    await showCovertLockScreen();
+
+    const wasAlreadyArmed = Boolean(state.isArmed && state.token);
     const token = await triggerSilentArm('wake_phrase', evt.threatScore, [
       `wake_phrase:${evt.method}`,
     ]);
     if (token) {
-      try {
-        const escalateRes = await apiJson('/api/escalate', {
-          method: 'POST',
-          body: JSON.stringify({
-            token,
-            tier: 'TIER_2_ACTIVE_ESCALATION',
-            reason: `WAKE_PHRASE_TRIGGERED:${evt.method || 'voice'}`,
-          }),
-        });
-        const latestDispatchMsg = escalateRes?.dispatches?.find((d) => d.payload?.message)?.payload?.message;
-        if (latestDispatchMsg && $('sent-emergency-message')) {
-          $('sent-emergency-message').textContent = latestDispatchMsg;
-        }
-      } catch {}
+      if (!wasAlreadyArmed) {
+        try {
+          const escalateRes = await apiJson('/api/escalate', {
+            method: 'POST',
+            body: JSON.stringify({
+              token,
+              tier: 'TIER_2_ACTIVE_ESCALATION',
+              reason: `WAKE_PHRASE_TRIGGERED:${evt.method || 'voice'}`,
+            }),
+          });
+          const latestDispatchMsg = escalateRes?.dispatches?.find((d) => d.payload?.message)?.payload?.message;
+          if (latestDispatchMsg && $('sent-emergency-message')) {
+            $('sent-emergency-message').textContent = latestDispatchMsg;
+          }
+        } catch {}
+      }
       await refreshLogsAndRender(token);
     }
   },
 });
 
-// ==================== CONFIG & FALLBACK LINKS ====================
-function buildContactsPayload() {
-  const circle1 = $('input-circle1')?.value.trim() || '';
-  const circle2 = $('input-circle2')?.value.trim() || '';
-  return {
-    circle1: circle1 ? [{ name: 'Circle 1', phone: circle1 }] : [],
-    circle2: circle2 ? [{ name: 'Circle 2', phone: circle2 }] : [],
+window.__resqnetEdgeEngine = edgeEngine;
+
+// ==================== DASHBOARD, CONTACTS & NTFY HELPERS ====================
+function sanitizeNtfyTopicInput(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^https?:\/\/ntfy\.sh\//i, '')
+    .replace(/^\/+|\/+$/g, '');
+}
+
+function updateNtfySubscribeLink(rawTopic) {
+  const topic = sanitizeNtfyTopicInput(rawTopic);
+  state.ntfyTopic = topic;
+  const link = $('ntfy-subscribe-link');
+  if (!link) return;
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(topic)) {
+    const url = `https://ntfy.sh/${encodeURIComponent(topic)}`;
+    link.href = url;
+    link.textContent = `Subscribe: ${url}`;
+    link.classList.remove('hidden');
+  } else {
+    link.href = 'https://ntfy.sh/';
+    link.classList.add('hidden');
+  }
+}
+
+function setTickState(tickEl, isSaved) {
+  if (!tickEl) return;
+  tickEl.classList.toggle('hidden', !isSaved);
+}
+
+function createAdditionalContactRow({ name = '', phone = '', circle = 'additional', saved = false } = {}) {
+  const list = $('additional-contacts-list');
+  if (!list) return null;
+
+  const row = document.createElement('div');
+  row.className = 'extra-contact-row glass-sub rounded-2xl p-3 space-y-2 border border-rose-300/25';
+
+  row.innerHTML = `
+    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+      <div class="sm:col-span-4">
+        <input type="text" placeholder="Name (e.g. Sister)"
+          class="extra-contact-name w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#3b0e24]/85 border border-rose-300/30 text-xs text-white placeholder-rose-200/60 focus:outline-none focus:border-rose-300" />
+      </div>
+      <div class="sm:col-span-4">
+        <input type="tel" placeholder="+919876543212"
+          class="extra-contact-phone w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#3b0e24]/85 border border-rose-300/30 text-xs text-white placeholder-rose-200/60 focus:outline-none focus:border-rose-300" />
+      </div>
+      <div class="sm:col-span-4 flex items-center justify-between gap-2">
+        <select class="extra-contact-circle flex-1 min-h-[40px] px-2.5 py-2 rounded-xl bg-[#3b0e24]/85 border border-rose-300/30 text-xs text-white focus:outline-none focus:border-rose-300">
+          <option value="additional">Additional Phone</option>
+          <option value="circle1">Circle 1</option>
+          <option value="circle2">Circle 2</option>
+        </select>
+        <span class="contact-saved-tick hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40 shrink-0">
+          <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" /></svg>
+          <span>Saved</span>
+        </span>
+        <button type="button" class="btn-remove-contact min-h-[36px] px-2.5 py-1 rounded-xl bg-white/10 hover:bg-rose-500/35 border border-rose-200/25 text-rose-100 text-xs font-semibold transition shrink-0" aria-label="Remove contact">
+          ✕
+        </button>
+      </div>
+    </div>`;
+
+  const nameInput = row.querySelector('.extra-contact-name');
+  const phoneInput = row.querySelector('.extra-contact-phone');
+  const circleSelect = row.querySelector('.extra-contact-circle');
+  const tickEl = row.querySelector('.contact-saved-tick');
+  const removeBtn = row.querySelector('.btn-remove-contact');
+
+  if (nameInput) nameInput.value = name || '';
+  if (phoneInput) phoneInput.value = phone || '';
+  if (circleSelect) {
+    circleSelect.value = ['circle1', 'circle2', 'additional'].includes(circle) ? circle : 'additional';
+  }
+  setTickState(tickEl, Boolean(saved && phone));
+
+  const markUnsaved = () => {
+    setTickState(tickEl, false);
+    updateDashboardOverview();
   };
+  nameInput?.addEventListener('input', markUnsaved);
+  phoneInput?.addEventListener('input', markUnsaved);
+  circleSelect?.addEventListener('change', markUnsaved);
+  removeBtn?.addEventListener('click', () => {
+    row.remove();
+    updateDashboardOverview();
+  });
+
+  list.appendChild(row);
+  updateDashboardOverview();
+  return row;
+}
+
+function buildContactsPayload() {
+  const c1 = normalizePhoneInput($('input-circle1')?.value.trim() || '');
+  const c2 = normalizePhoneInput($('input-circle2')?.value.trim() || '');
+  const payload = {
+    circle1: c1 ? [{ name: 'Circle 1', phone: c1, sms: true }] : [],
+    circle2: c2 ? [{ name: 'Circle 2', phone: c2, sms: true }] : [],
+    additional: [],
+  };
+
+  document.querySelectorAll('#additional-contacts-list .extra-contact-row').forEach((row) => {
+    const name = row.querySelector('.extra-contact-name')?.value.trim() || '';
+    const phone = normalizePhoneInput(row.querySelector('.extra-contact-phone')?.value.trim() || '');
+    const circle = row.querySelector('.extra-contact-circle')?.value || 'additional';
+    if (!phone) return;
+    const entry = {
+      name: name || (circle === 'circle1' ? 'Circle 1' : circle === 'circle2' ? 'Circle 2' : 'Additional Contact'),
+      phone,
+      sms: true,
+    };
+    if (circle === 'circle1') payload.circle1.push(entry);
+    else if (circle === 'circle2') payload.circle2.push(entry);
+    else payload.additional.push(entry);
+  });
+
+  return payload;
+}
+
+function markPersistedContactTicks(contactsPayload) {
+  const c1 = normalizePhoneInput($('input-circle1')?.value.trim() || '');
+  const c2 = normalizePhoneInput($('input-circle2')?.value.trim() || '');
+  setTickState($('tick-circle1'), Boolean(c1));
+  setTickState($('tick-circle2'), Boolean(c2));
+
+  document.querySelectorAll('#additional-contacts-list .extra-contact-row').forEach((row) => {
+    const phoneInput = row.querySelector('.extra-contact-phone');
+    const norm = normalizePhoneInput(phoneInput?.value.trim() || '');
+    if (phoneInput && norm) phoneInput.value = norm;
+    setTickState(row.querySelector('.contact-saved-tick'), Boolean(norm));
+  });
+
+  const total =
+    (contactsPayload?.circle1?.length || 0) +
+    (contactsPayload?.circle2?.length || 0) +
+    (contactsPayload?.additional?.length || 0);
+  state.savedContactsCount = total;
+  updateDashboardOverview();
+}
+
+function updateDashboardOverview() {
+  const contactsCountEl = $('dash-contacts-count');
+  const voiceStatusEl = $('dash-voice-status');
+  const wakePhraseEl = $('dash-wake-phrase');
+  const alertStatusEl = $('dash-alert-status');
+  const readinessEl = $('dash-readiness-badge');
+
+  const hasContactInputs = Boolean($('input-circle1') || $('input-circle2'));
+  const savedTicksCount = document.querySelectorAll('#view-setup .contact-saved-tick:not(.hidden)').length;
+  const payload = buildContactsPayload();
+  const enteredCount =
+    payload.circle1.length + payload.circle2.length + payload.additional.length;
+  if (hasContactInputs) {
+    state.savedContactsCount = savedTicksCount;
+  }
+  const displaySaved = hasContactInputs ? savedTicksCount : state.savedContactsCount;
+
+  if (contactsCountEl) {
+    if (displaySaved > 0) {
+      contactsCountEl.innerHTML = `
+        <span class="text-emerald-200">${displaySaved} Saved</span>
+        <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500/30 text-emerald-200 border border-emerald-400/50 text-[10px]">✓</span>
+        ${enteredCount > displaySaved ? `<span class="text-[11px] font-normal text-amber-200">(${enteredCount} entered)</span>` : ''}`;
+    } else {
+      contactsCountEl.textContent = enteredCount > 0 ? `${enteredCount} Unsaved` : '0 Saved';
+    }
+  }
+
+  const phrase = $('input-wake-phrase')?.value.trim() || edgeEngine.wakePhrase || 'Check the blue notebook';
+  if (wakePhraseEl) {
+    wakePhraseEl.textContent = `Phrase: "${phrase}"`;
+  }
+  if (voiceStatusEl) {
+    if (state.isArmed) {
+      voiceStatusEl.textContent = 'SOS Armed (Silent)';
+      voiceStatusEl.className = 'text-sm font-extrabold text-rose-200';
+    } else if (edgeEngine.isListening) {
+      voiceStatusEl.textContent = 'Live Mic Active';
+      voiceStatusEl.className = 'text-sm font-extrabold text-emerald-300';
+    } else {
+      voiceStatusEl.textContent = 'Standby';
+      voiceStatusEl.className = 'text-sm font-extrabold text-white';
+    }
+  }
+
+  const ntfyTopic = sanitizeNtfyTopicInput($('input-ntfy-topic')?.value || state.ntfyTopic);
+  const notifPerm = typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+  if (alertStatusEl) {
+    if (ntfyTopic && notifPerm === 'granted') {
+      alertStatusEl.textContent = 'ntfy.sh + Browser Ready';
+      alertStatusEl.className = 'text-sm font-extrabold text-emerald-300';
+    } else if (ntfyTopic) {
+      alertStatusEl.textContent = `ntfy.sh: ${ntfyTopic}`;
+      alertStatusEl.className = 'text-sm font-extrabold text-emerald-200 truncate';
+    } else if (notifPerm === 'granted') {
+      alertStatusEl.textContent = 'Browser Push Ready';
+      alertStatusEl.className = 'text-sm font-extrabold text-emerald-200';
+    } else {
+      alertStatusEl.textContent = 'Siren Ready (ntfy Optional)';
+      alertStatusEl.className = 'text-sm font-extrabold text-white';
+    }
+  }
+
+  if (readinessEl) {
+    if (displaySaved > 0 && edgeEngine.isListening) {
+      readinessEl.textContent = 'Fully Protected ✓';
+      readinessEl.className = 'self-start sm:self-auto px-3 py-1 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/25 text-emerald-200 border border-emerald-400/40';
+    } else if (displaySaved > 0) {
+      readinessEl.textContent = `${displaySaved} Guardian(s) Saved ✓`;
+      readinessEl.className = 'self-start sm:self-auto px-3 py-1 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/20 text-emerald-200 border border-emerald-400/35';
+    } else {
+      readinessEl.textContent = 'Ready to Configure';
+      readinessEl.className = 'self-start sm:self-auto px-3 py-1 rounded-full text-[11px] font-mono font-semibold bg-white/15 text-rose-100 border border-rose-200/30';
+    }
+  }
 }
 
 function updateFallbackLinks() {
-  // Manual fallback buttons removed; dispatch happens automatically via server SMS/voice call and Android APK.
+  // Dispatch happens automatically via server SMS, Guardian Loud Siren Alarm, ntfy.sh, and Android APK.
 }
 
 function formatDispatchStatusNote(dispatches) {
   if (!Array.isArray(dispatches) || !dispatches.length) return '';
-  if (dispatches.some((d) => d.status === 'SENT_SMS_TWILIO' || d.status === 'SENT_VOICE_CALL_TWILIO')) {
-    return 'Live Twilio SMS/Call dispatched';
+  if (dispatches.some((d) => d.status === 'SENT_SMS_TWILIO' || d.status === 'SENT_NTFY')) {
+    return 'Live SMS / ntfy.sh alert dispatched';
   }
-  if (dispatches.some((d) => d.status === 'NOT_CONFIGURED_SMS' || d.status === 'NOT_CONFIGURED_VOICE_CALL')) {
-    return 'SMS/Call simulated (set TWILIO_* env vars on Vercel or use ResQnet.apk for SIM SMS)';
+  if (dispatches.some((d) => d.status === 'NOT_CONFIGURED_SMS')) {
+    return 'SMS simulated (set TWILIO_* env vars on Vercel or use ResQnet.apk for SIM SMS)';
   }
   return '';
 }
@@ -368,10 +731,15 @@ function formatDispatchStatusNote(dispatches) {
 async function triggerSilentArm(source, threatScore, signals) {
   if (state.isArmed && state.token) return state.token;
 
+  // Victim device isolation: ensure no guardian siren/vibration runs on victim device
+  state.guardianMonitorActive = false;
+  sirenAlarm.stop();
+
   try {
     const gps = await getCurrentPositionOrFallback(1500);
     const wakePhrase = $('input-wake-phrase')?.value.trim() || edgeEngine.wakePhrase;
     const contacts = buildContactsPayload();
+    const ntfyTopic = sanitizeNtfyTopicInput($('input-ntfy-topic')?.value || state.ntfyTopic);
 
     // Trigger Android APK native SIM SMS bridge if running inside WebView
     try {
@@ -387,12 +755,13 @@ async function triggerSilentArm(source, threatScore, signals) {
       }
     } catch (_) {}
 
-    // 1. Silent arming call passing contacts + wakePhrase + exact location (stateless Vercel safe)
+    // 1. Silent arming call passing contacts + ntfyTopic + wakePhrase + exact location (stateless Vercel safe)
     const res = await apiJson('/api/arm', {
       method: 'POST',
       body: JSON.stringify({
         source,
         wakePhrase,
+        ntfyTopic,
         contacts,
         location: { lat: gps.lat, lng: gps.lng, accuracy: gps.accuracy },
         threatScore,
@@ -425,8 +794,8 @@ async function triggerSilentArm(source, threatScore, signals) {
     // 2. Immediately send first AES-GCM encrypted GPS frame
     await sendEncryptedGpsFrame(threatScore, signals, gps);
 
-    // 3. Connect Guardian SSE + 2.5s Vercel polling fallback
-    connectGuardianSse(state.token);
+    // 3. Connect SSE telemetry silently (monitorAsGuardian: false so victim phone never sounds siren)
+    await connectGuardianSse(state.token, { monitorAsGuardian: false }).catch(() => {});
     startLogsPolling(state.token);
 
     // 4. Stop mic listener immediately once armed so mic does not stay active
@@ -434,7 +803,7 @@ async function triggerSilentArm(source, threatScore, signals) {
       edgeEngine.stop();
     }
 
-    // 4. Start periodic encrypted stream + heartbeat
+    // 5. Start periodic encrypted stream + heartbeat
     startVictimBackgroundLoops();
 
     return state.token;
@@ -520,8 +889,23 @@ function stopLogsPolling() {
   }
 }
 
-async function connectGuardianSse(token) {
+function handleSessionDisarmed() {
+  state.isArmed = false;
+  stopVictimBackgroundLoops();
+  stopLogsPolling();
+  if (state.trackPollTimer) {
+    clearInterval(state.trackPollTimer);
+    state.trackPollTimer = null;
+  }
+  sirenAlarm.stop();
+  updateDashboardOverview();
+}
+
+async function connectGuardianSse(token, { monitorAsGuardian = true } = {}) {
   if (!token) return;
+  if (monitorAsGuardian && !isCovertLockVisible()) {
+    state.guardianMonitorActive = true;
+  }
   if (state.eventSource) {
     state.eventSource.close();
     state.eventSource = null;
@@ -561,9 +945,7 @@ async function connectGuardianSse(token) {
   es.addEventListener('checkin', () => refreshLogsAndRender(token));
   es.addEventListener('downgrade', () => refreshLogsAndRender(token));
   es.addEventListener('disarm', () => {
-    stopVictimBackgroundLoops();
-    stopLogsPolling();
-    state.isArmed = false;
+    handleSessionDisarmed();
     refreshLogsAndRender(token);
   });
 
@@ -614,31 +996,44 @@ async function pollPublicTrack(trackToken) {
     const res = await fetch(apiUrl(`/api/track/${encodeURIComponent(trackToken)}`), {
       credentials: 'include',
     });
+    if (res.status === 404) {
+      handleSessionDisarmed();
+      updateTierUI('CLOSED');
+      if ($('sent-emergency-message')) {
+        $('sent-emergency-message').textContent = 'Tracking session not found or expired.';
+      }
+      if ($('guardian-sse-status')) {
+        $('guardian-sse-status').textContent = 'Session Ended / Not Found';
+        $('guardian-sse-status').className = 'text-xs font-mono text-rose-200';
+      }
+      return;
+    }
     if (!res.ok) return;
     const data = await res.json();
     if (!data?.ok) return;
 
-    updateTierUI(data.tier || data.status || 'ACTIVE');
+    const effectiveTier = data.tier || data.status || 'ACTIVE';
+    updateTierUI(effectiveTier);
     if (data.initialLocation) {
       state.initialLocation = data.initialLocation;
       const initText = formatLocReadout(data.initialLocation);
       if (initText && $('live-initial-loc')) $('live-initial-loc').textContent = initText;
     }
     const curr = data.currentLocation || data.initialLocation;
-    if (curr) {
+    if (curr && Number.isFinite(Number(curr.lat)) && Number.isFinite(Number(curr.lng))) {
+      state.latestPosition = { lat: Number(curr.lat), lng: Number(curr.lng), accuracy: curr.accuracy };
       const currText = formatLocReadout(curr);
       if (currText && $('live-current-loc')) $('live-current-loc').textContent = currText;
-      if (currText && $('guardian-gps-readout')) $('guardian-gps-readout').textContent = `Live GPS: ${currText}`;
+      if (currText && $('guardian-gps-readout') && !state.mapPinnedToPlace) {
+        $('guardian-gps-readout').textContent = `Live GPS: ${currText}`;
+      }
       updateLiveMap(Number(curr.lat), Number(curr.lng));
     }
-    if ($('sent-emergency-message') && data.tier) {
-      $('sent-emergency-message').textContent = `Live Tracking (${data.tier}) — Token ${trackToken.slice(0, 8)}...`;
+    if ($('sent-emergency-message') && effectiveTier) {
+      $('sent-emergency-message').textContent = `Live Tracking (${effectiveTier}) — Token ${trackToken.slice(0, 8)}...`;
     }
     if (data.tier === 'DISARMED' || data.status === 'CLOSED') {
-      if (state.trackPollTimer) {
-        clearInterval(state.trackPollTimer);
-        state.trackPollTimer = null;
-      }
+      handleSessionDisarmed();
     }
   } catch {}
 }
@@ -646,6 +1041,7 @@ async function pollPublicTrack(trackToken) {
 function startPublicTracking(trackToken) {
   if (!trackToken) return;
   state.token = trackToken;
+  state.guardianMonitorActive = !isCovertLockVisible();
   if (state.trackPollTimer) {
     clearInterval(state.trackPollTimer);
     state.trackPollTimer = null;
@@ -662,8 +1058,8 @@ async function refreshLogsAndRender(token) {
     const data = await apiJson(`/api/logs/${encodeURIComponent(token)}`);
     updateTierUI(data.tier);
     renderDispatchFeed(data.dispatches || []);
-    if (data.tier === 'DISARMED') {
-      stopLogsPolling();
+    if (data.tier === 'DISARMED' || data.status === 'CLOSED') {
+      handleSessionDisarmed();
     }
   } catch (_) {}
 }
@@ -671,6 +1067,32 @@ async function refreshLogsAndRender(token) {
 function updateTierUI(tier) {
   state.tier = tier;
   setTierBadge($('guardian-tier-badge'), tier);
+
+  const upperTier = String(tier || '').toUpperCase();
+  if (upperTier === 'DISARMED' || upperTier === 'CLOSED' || upperTier === 'IDLE') {
+    sirenAlarm.stop();
+    return;
+  }
+
+  if (state.guardianMonitorActive && !isCovertLockVisible()) {
+    void sirenAlarm.activateForTier(upperTier);
+    if (
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted' &&
+      sirenAlarm.lastNotifiedTier !== upperTier
+    ) {
+      sirenAlarm.lastNotifiedTier = upperTier;
+      const bodyText =
+        $('sent-emergency-message')?.textContent ||
+        `help me now — ResQnet SOS [${upperTier}] active.`;
+      void showPersistentGuardianNotification({
+        title: `RESQNET SOS ALERT [${upperTier}]`,
+        body: bodyText,
+        tag: `resqnet-sos-${state.token || 'live'}`,
+        url: window.location.href,
+      });
+    }
+  }
 }
 
 function renderDispatchFeed(dispatches) {
@@ -688,45 +1110,61 @@ function renderDispatchFeed(dispatches) {
         .slice()
         .reverse()
         .map((d) => {
-          const msg = d.payload?.message || d.payload?.body || d.summary || d.tier || '';
-          const locUrl = d.payload?.liveLocationUrl;
+          const msg = escapeHtml(d.payload?.message || d.payload?.body || d.summary || d.tier || '');
+          const rawLocUrl = d.payload?.liveLocationUrl;
+          const locUrl = rawLocUrl ? sanitizeHttpUrl(rawLocUrl) : '';
           const isLiveTwilio =
             d.status === 'SENT_SMS_TWILIO' ||
-            d.status === 'SENT_VOICE_CALL_TWILIO' ||
             d.deliveryMode === 'live_twilio_sms';
-          const isNotConfigured =
-            d.status === 'NOT_CONFIGURED_SMS' || d.status === 'NOT_CONFIGURED_VOICE_CALL';
+          const isLiveNtfy = d.channel === 'ntfy' && d.status === 'SENT_NTFY';
+          const isNotConfigured = d.status === 'NOT_CONFIGURED_SMS';
           const modeLabel = isLiveTwilio
-            ? `Live Twilio (${d.status || 'SENT'})`
-            : isNotConfigured
-              ? 'SMS/Call simulated (set TWILIO_* env vars on Vercel or use ResQnet.apk for SIM SMS)'
-              : 'Simulated Ghost Dispatch';
-          const modeClass = isLiveTwilio
-            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-            : 'bg-amber-100 text-amber-900 border-amber-300';
+            ? `Live Twilio (${escapeHtml(d.status || 'SENT')})`
+            : isLiveNtfy
+              ? 'Live ntfy.sh Alert'
+              : d.channel === 'ntfy'
+                ? `ntfy.sh (${escapeHtml(d.status || 'PENDING')})`
+                : isNotConfigured
+                  ? 'SMS simulated (set TWILIO_* env vars or use ResQnet.apk for SIM SMS)'
+                  : escapeHtml(d.status || 'Ghost Dispatch');
+          const modeClass =
+            isLiveTwilio || isLiveNtfy
+              ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/40'
+              : 'bg-amber-500/25 text-amber-200 border-amber-400/40';
 
           return `
         <div class="p-3 rounded-2xl glass-sub space-y-1.5">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5">
-              <span class="px-2 py-0.5 rounded-full bg-pink-100 text-rose-800 border border-pink-200 font-mono text-[10px] font-semibold">${d.channel}</span>
+              <span class="px-2 py-0.5 rounded-full bg-rose-500/25 text-rose-100 border border-rose-300/35 font-mono text-[10px] font-semibold">${escapeHtml(d.channel)}</span>
               <span class="px-2 py-0.5 rounded-full border font-mono text-[10px] ${modeClass}">${modeLabel}</span>
             </div>
-            <span class="text-[10px] font-mono text-[#5c3556]">${formatTime(d.timestamp)}</span>
+            <span class="text-[10px] font-mono text-rose-200/80">${escapeHtml(formatTime(d.timestamp))}</span>
           </div>
-          <div class="text-[11px] text-rose-700 font-semibold">${d.recipient}</div>
-          <div class="text-xs text-[#1e1020] leading-relaxed">${msg}</div>
+          <div class="text-[11px] text-rose-200 font-semibold">${escapeHtml(d.recipient)}</div>
+          <div class="text-xs text-white leading-relaxed">${msg}</div>
           ${
-            locUrl
-              ? `<a href="${locUrl}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] font-mono text-rose-700 hover:text-rose-900 underline break-all">${locUrl}</a>`
+            locUrl && locUrl !== '#'
+              ? `<a href="${escapeHtml(locUrl)}" target="_blank" rel="noopener noreferrer" class="inline-block text-[11px] font-mono text-emerald-200 hover:text-white underline break-all">${escapeHtml(rawLocUrl)}</a>`
               : ''
           }
         </div>`;
         })
         .join('')
-    : '<p class="text-[#5c3556] font-mono">Waiting for server dispatch events...</p>';
+    : '<p class="text-rose-200 font-mono">Waiting for server dispatch events...</p>';
 
   if ($('guardian-dispatch-feed')) $('guardian-dispatch-feed').innerHTML = html;
+}
+
+function syncLiveActionBarMode() {
+  const isAuthenticated = Boolean(loadSavedAccount());
+  const trackParam = new URLSearchParams(window.location.search).get('track');
+  const isPublicTrackOnly = Boolean(trackParam && !isAuthenticated);
+
+  $('live-owner-controls')?.classList.toggle('hidden', isPublicTrackOnly);
+  document.querySelectorAll('.owner-only-control').forEach((el) => {
+    el.classList.toggle('hidden', isPublicTrackOnly);
+  });
 }
 
 // ==================== TAB ROUTING ====================
@@ -759,6 +1197,17 @@ function switchTab(tab) {
 
   if (tab === 'welcome') {
     revealVisible3DCards();
+  } else if (tab === 'live') {
+    syncLiveActionBarMode();
+    if (state.token && $('guardian-token-input') && !$('guardian-token-input').value) {
+      $('guardian-token-input').value = state.token;
+    }
+    const pos = state.latestPosition || state.lastRealGps || { lat: state.demoLat, lng: state.demoLng };
+    if (pos && Number.isFinite(Number(pos.lat)) && Number.isFinite(Number(pos.lng))) {
+      void safePlaces.load(Number(pos.lat), Number(pos.lng));
+    }
+  } else if (tab === 'setup') {
+    updateDashboardOverview();
   }
 }
 
@@ -773,73 +1222,171 @@ function normalizePhoneInput(raw) {
   return cleaned;
 }
 
-function syncAndroidBridge(wakePhrase, circle1, circle2) {
+function syncAndroidBridge(wakePhrase, contactsOrCircle1, legacyCircle2) {
   try {
     if (window.ResQnetBridge && typeof window.ResQnetBridge.saveConfig === 'function') {
-      window.ResQnetBridge.saveConfig(
-        wakePhrase || '',
-        normalizePhoneInput(circle1),
-        normalizePhoneInput(circle2)
-      );
+      let c1Joined = '';
+      let c2Joined = '';
+      if (contactsOrCircle1 && typeof contactsOrCircle1 === 'object' && !Array.isArray(contactsOrCircle1)) {
+        const c1List = (contactsOrCircle1.circle1 || [])
+          .map((c) => normalizePhoneInput(typeof c === 'string' ? c : c?.phone))
+          .filter(Boolean);
+        const c2List = [
+          ...(contactsOrCircle1.circle2 || []),
+          ...(contactsOrCircle1.additional || []),
+        ]
+          .map((c) => normalizePhoneInput(typeof c === 'string' ? c : c?.phone))
+          .filter(Boolean);
+        c1Joined = c1List.join(',');
+        c2Joined = c2List.join(',');
+      } else {
+        c1Joined = normalizePhoneInput(contactsOrCircle1);
+        c2Joined = normalizePhoneInput(legacyCircle2);
+      }
+      window.ResQnetBridge.saveConfig(wakePhrase || '', c1Joined, c2Joined);
       setPermStatus($('perm-mic-status'), 'Granted (Android Service)');
       savePermission('mic', 'Granted (Android Service)');
     }
   } catch (_) {}
 }
 
-function formatContactInput(contact) {
-  if (!contact) return '';
-  if (typeof contact === 'string') return contact;
-  if (Array.isArray(contact)) {
-    const first = contact[0];
-    if (!first) return '';
-    if (typeof first === 'string') return first;
-    return first.phone || first.email || first.name || '';
+function hydrateConfigForm(config, { markSaved = false } = {}) {
+  if (!config) return;
+  if (config.wakePhrase) {
+    if ($('input-wake-phrase')) $('input-wake-phrase').value = config.wakePhrase;
+    edgeEngine.setWakePhrase(config.wakePhrase);
   }
-  return contact.phone || contact.email || contact.name || '';
+  if (typeof config.ntfyTopic === 'string') {
+    const topic = sanitizeNtfyTopicInput(config.ntfyTopic);
+    if ($('input-ntfy-topic')) $('input-ntfy-topic').value = topic;
+    updateNtfySubscribeLink(topic);
+  }
+
+  const contacts = config.contacts || {};
+  const defaults = new Set(['+91-9876543210', '+91-9876543211', '+91-9123456780']);
+  const normalizeList = (arr) =>
+    (Array.isArray(arr) ? arr : [])
+      .map((item) => {
+        if (typeof item === 'string') return { name: '', phone: item };
+        if (item && typeof item === 'object') return { name: item.name || '', phone: item.phone || '' };
+        return null;
+      })
+      .filter((c) => c && c.phone && !defaults.has(c.phone));
+
+  const c1 = normalizeList(contacts.circle1);
+  const c2 = normalizeList(contacts.circle2);
+  const extra = normalizeList(contacts.additional);
+
+  if ($('input-circle1')) {
+    $('input-circle1').value = c1[0]?.phone || '';
+    setTickState($('tick-circle1'), Boolean(markSaved && c1[0]?.phone));
+  }
+  if ($('input-circle2')) {
+    $('input-circle2').value = c2[0]?.phone || '';
+    setTickState($('tick-circle2'), Boolean(markSaved && c2[0]?.phone));
+  }
+
+  const list = $('additional-contacts-list');
+  if (list) {
+    list.innerHTML = '';
+    c1.slice(1).forEach((c) => createAdditionalContactRow({ ...c, circle: 'circle1', saved: markSaved }));
+    c2.slice(1).forEach((c) => createAdditionalContactRow({ ...c, circle: 'circle2', saved: markSaved }));
+    extra.forEach((c) => createAdditionalContactRow({ ...c, circle: 'additional', saved: markSaved }));
+  }
+
+  state.savedContactsCount = markSaved ? c1.length + c2.length + extra.length : 0;
+  updateDashboardOverview();
 }
 
 async function loadConfig() {
-  let hasLocalConfig = false;
+  let localSaved = null;
   try {
-    const saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || 'null');
-    if (saved) {
-      hasLocalConfig = true;
-      if (saved.wakePhrase) {
-        $('input-wake-phrase').value = saved.wakePhrase;
-        edgeEngine.setWakePhrase(saved.wakePhrase);
-      }
-      if (saved.circle1) $('input-circle1').value = saved.circle1;
-      if (saved.circle2) $('input-circle2').value = saved.circle2;
-      syncAndroidBridge(saved.wakePhrase, saved.circle1, saved.circle2);
+    localSaved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || 'null');
+  } catch {
+    localSaved = null;
+  }
 
-      // Sync saved localStorage config to backend/Vercel instance
-      apiJson('/api/config', {
-        method: 'POST',
-        body: JSON.stringify({
-          wakePhrase: saved.wakePhrase,
-          contacts: buildContactsPayload(),
-        }),
-      }).catch(() => {});
-    }
-  } catch {}
-
-  if (hasLocalConfig) return;
-
+  // Always fetch GET /api/config when authenticated so multi-contact state stays synced across reloads/devices
   try {
     const { config } = await apiJson('/api/config');
-    if (config.wakePhrase) {
-      $('input-wake-phrase').value = config.wakePhrase;
-      edgeEngine.setWakePhrase(config.wakePhrase);
+    const c = config?.contacts || {};
+    const backendCount =
+      (Array.isArray(c.circle1) ? c.circle1.length : 0) +
+      (Array.isArray(c.circle2) ? c.circle2.length : 0) +
+      (Array.isArray(c.additional) ? c.additional.length : 0);
+
+    if (backendCount > 0 || config?.ntfyTopic) {
+      hydrateConfigForm(config, { markSaved: true });
+      const payload = buildContactsPayload();
+      syncAndroidBridge(config.wakePhrase, payload);
+      try {
+        localStorage.setItem(
+          CONFIG_STORAGE_KEY,
+          JSON.stringify({
+            wakePhrase: config.wakePhrase || 'Check the blue notebook',
+            ntfyTopic: config.ntfyTopic || '',
+            contacts: payload,
+          })
+        );
+      } catch {}
+      return;
     }
-    if (config.contacts) {
-      const defaults = new Set(['+91-9876543210', '+91-9876543211', '+91-9123456780']);
-      const c1 = formatContactInput(config.contacts.circle1);
-      const c2 = formatContactInput(config.contacts.circle2);
-      if (c1 && !defaults.has(c1)) $('input-circle1').value = c1;
-      if (c2 && !defaults.has(c2)) $('input-circle2').value = c2;
+
+    if (localSaved) {
+      const normalizedLocal = localSaved.contacts
+        ? localSaved
+        : {
+            wakePhrase: localSaved.wakePhrase || config?.wakePhrase || 'Check the blue notebook',
+            ntfyTopic: localSaved.ntfyTopic || '',
+            contacts: {
+              circle1: localSaved.circle1 ? [{ name: 'Circle 1', phone: localSaved.circle1 }] : [],
+              circle2: localSaved.circle2 ? [{ name: 'Circle 2', phone: localSaved.circle2 }] : [],
+              additional: [],
+            },
+          };
+      const localCount =
+        (normalizedLocal.contacts?.circle1?.length || 0) +
+        (normalizedLocal.contacts?.circle2?.length || 0) +
+        (normalizedLocal.contacts?.additional?.length || 0);
+
+      hydrateConfigForm(normalizedLocal, { markSaved: false });
+      if (localCount > 0 || normalizedLocal.ntfyTopic) {
+        const res = await apiJson('/api/config', {
+          method: 'POST',
+          body: JSON.stringify({
+            wakePhrase: normalizedLocal.wakePhrase,
+            ntfyTopic: normalizedLocal.ntfyTopic,
+            contacts: normalizedLocal.contacts,
+          }),
+        }).catch(() => null);
+        if (res?.ok && res.config) {
+          hydrateConfigForm(res.config, { markSaved: true });
+          syncAndroidBridge(res.config.wakePhrase, res.config.contacts);
+        }
+      } else if (config?.wakePhrase) {
+        hydrateConfigForm(config, { markSaved: false });
+      }
+      return;
     }
-  } catch (_) {}
+
+    hydrateConfigForm(config, { markSaved: false });
+  } catch (_) {
+    if (localSaved) {
+      const normalizedLocal = localSaved.contacts
+        ? localSaved
+        : {
+            wakePhrase: localSaved.wakePhrase || 'Check the blue notebook',
+            ntfyTopic: localSaved.ntfyTopic || '',
+            contacts: {
+              circle1: localSaved.circle1 ? [{ name: 'Circle 1', phone: localSaved.circle1 }] : [],
+              circle2: localSaved.circle2 ? [{ name: 'Circle 2', phone: localSaved.circle2 }] : [],
+              additional: [],
+            },
+          };
+      hydrateConfigForm(normalizedLocal, { markSaved: false });
+      syncAndroidBridge(normalizedLocal.wakePhrase, normalizedLocal.contacts);
+    }
+  }
 }
 
 function bindEvents() {
@@ -945,97 +1492,308 @@ function bindEvents() {
     }
   });
 
-  // Step 2: Config save (localStorage + backend)
+  // Dashboard quick actions & multi-contact / ntfy listeners
+  $('dash-btn-open-lock')?.addEventListener('click', () => {
+    void showCovertLockScreen();
+  });
+  $('dash-btn-open-live')?.addEventListener('click', () => {
+    switchTab('live');
+  });
+  $('dash-btn-test-siren')?.addEventListener('click', async () => {
+    if (isCovertLockVisible()) return;
+    state.guardianMonitorActive = true;
+    await sirenAlarm.activateForTier('TIER_2_ACTIVE_ESCALATION', { isTest: true });
+    switchTab('live');
+  });
+
+  $('btn-add-contact')?.addEventListener('click', () => {
+    createAdditionalContactRow({ name: '', phone: '', circle: 'additional', saved: false });
+  });
+
+  $('input-wake-phrase')?.addEventListener('input', (e) => {
+    edgeEngine.setWakePhrase(e.target.value);
+    updateDashboardOverview();
+  });
+
+  $('input-circle1')?.addEventListener('input', () => {
+    setTickState($('tick-circle1'), false);
+    updateDashboardOverview();
+  });
+  $('input-circle2')?.addEventListener('input', () => {
+    setTickState($('tick-circle2'), false);
+    updateDashboardOverview();
+  });
+  $('input-ntfy-topic')?.addEventListener('input', (e) => {
+    updateNtfySubscribeLink(e.target.value);
+    updateDashboardOverview();
+  });
+
+  // Step 2: Config save (localStorage + backend + saved ticks)
   $('config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const wakePhrase = $('input-wake-phrase').value.trim();
-    const circle1 = normalizePhoneInput($('input-circle1').value.trim());
-    const circle2 = normalizePhoneInput($('input-circle2').value.trim());
-    $('input-circle1').value = circle1;
-    $('input-circle2').value = circle2;
+    const errEl = $('config-error');
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
 
-    edgeEngine.setWakePhrase(wakePhrase);
-    syncAndroidBridge(wakePhrase, circle1, circle2);
     try {
-      localStorage.setItem(
-        CONFIG_STORAGE_KEY,
-        JSON.stringify({ wakePhrase, circle1, circle2 })
-      );
-    } catch {}
+      const wakePhrase = $('input-wake-phrase').value.trim() || 'Check the blue notebook';
+      const circle1 = normalizePhoneInput($('input-circle1').value.trim());
+      const circle2 = normalizePhoneInput($('input-circle2').value.trim());
+      const ntfyTopic = sanitizeNtfyTopicInput($('input-ntfy-topic')?.value || '');
+      $('input-circle1').value = circle1;
+      $('input-circle2').value = circle2;
+      if ($('input-ntfy-topic')) $('input-ntfy-topic').value = ntfyTopic;
+      updateNtfySubscribeLink(ntfyTopic);
 
-    await apiJson('/api/config', {
-      method: 'POST',
-      body: JSON.stringify({
-        wakePhrase,
-        contacts: buildContactsPayload(),
-      }),
-    });
+      if (ntfyTopic && !/^[A-Za-z0-9_-]{1,64}$/.test(ntfyTopic)) {
+        throw new Error('ntfy.sh topic may only use letters, numbers, hyphens (-), or underscores (_).');
+      }
 
-    const badge = $('config-save-status');
-    badge.classList.remove('hidden');
-    setTimeout(() => badge.classList.add('hidden'), 2000);
-    if (!edgeEngine.isListening) edgeEngine.start();
+      const contactsPayload = buildContactsPayload();
+      const allContacts = [
+        ...contactsPayload.circle1,
+        ...contactsPayload.circle2,
+        ...contactsPayload.additional,
+      ];
+      for (const c of allContacts) {
+        if (!/^\+[1-9]\d{7,14}$/.test(c.phone)) {
+          throw new Error(`Invalid phone format "${c.phone}". Use international format, e.g. +919876543210.`);
+        }
+      }
+
+      edgeEngine.setWakePhrase(wakePhrase);
+
+      const res = await apiJson('/api/config', {
+        method: 'POST',
+        body: JSON.stringify({
+          wakePhrase,
+          ntfyTopic,
+          contacts: contactsPayload,
+        }),
+      });
+
+      const savedConfig = res?.config || { wakePhrase, ntfyTopic, contacts: contactsPayload };
+      syncAndroidBridge(savedConfig.wakePhrase || wakePhrase, savedConfig.contacts || contactsPayload);
+      try {
+        localStorage.setItem(
+          CONFIG_STORAGE_KEY,
+          JSON.stringify({
+            wakePhrase: savedConfig.wakePhrase || wakePhrase,
+            ntfyTopic: savedConfig.ntfyTopic ?? ntfyTopic,
+            contacts: savedConfig.contacts || contactsPayload,
+          })
+        );
+      } catch {}
+
+      markPersistedContactTicks(savedConfig.contacts || contactsPayload);
+
+      const badge = $('config-save-status');
+      if (badge) {
+        badge.classList.remove('hidden');
+        setTimeout(() => badge.classList.add('hidden'), 2500);
+      }
+      if (!edgeEngine.isListening) void edgeEngine.start();
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = err?.message || 'Failed to save configuration.';
+        errEl.classList.remove('hidden');
+      }
+    }
   });
 
   // Step 3: Voice Shield & Covert Lock Screen + WakeLock
   $('btn-toggle-voice-shield')?.addEventListener('click', () => {
+    edgeEngine.setWakePhrase($('input-wake-phrase')?.value);
     if (edgeEngine.isListening) {
       edgeEngine.stop();
     } else {
-      edgeEngine.start();
+      void edgeEngine.start();
     }
   });
   $('btn-activate-lock')?.addEventListener('click', async () => {
-    const overlay = $('covert-lock-overlay');
-    overlay.classList.remove('hidden');
-    overlay.classList.add('flex');
-    await acquireWakeLock();
-    if (!edgeEngine.isListening) edgeEngine.start();
+    edgeEngine.setWakePhrase($('input-wake-phrase')?.value);
+    await showCovertLockScreen();
+    if (!edgeEngine.isListening) void edgeEngine.start();
   });
 
   $('btn-unlock-screen')?.addEventListener('click', async () => {
-    const overlay = $('covert-lock-overlay');
-    overlay.classList.add('hidden');
-    overlay.classList.remove('flex');
-    await releaseWakeLock();
+    await hideCovertLockScreen();
   });
 
   $('btn-test-voice')?.addEventListener('click', async () => {
-    await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'test_button');
+    try {
+      edgeEngine.setWakePhrase($('input-wake-phrase')?.value);
+      await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'test_button', true);
+    } catch (_) {}
   });
 
   $('btn-demo-trigger-hidden')?.addEventListener('click', async () => {
-    await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'covert_lock_trigger');
+    try {
+      edgeEngine.setWakePhrase($('input-wake-phrase')?.value);
+      await edgeEngine.triggerWakePhrase(edgeEngine.wakePhrase, 'covert_lock_trigger', true);
+    } catch (_) {}
+  });
+
+  // Guardian Siren & Notification Controls
+  $('btn-unmute-siren')?.addEventListener('click', async () => {
+    await sirenAlarm.resumeFromGesture();
+  });
+  $('btn-acknowledge-alarm')?.addEventListener('click', () => {
+    sirenAlarm.acknowledge();
+  });
+  $('btn-test-siren')?.addEventListener('click', async () => {
+    if (isCovertLockVisible()) return;
+    state.guardianMonitorActive = true;
+    await sirenAlarm.activateForTier('TIER_2_ACTIVE_ESCALATION', { isTest: true });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      await showPersistentGuardianNotification({
+        title: 'RESQNET SIREN TEST',
+        body: 'Guardian persistent alert & loud siren alarm is working.',
+        tag: 'resqnet-sos-test',
+        url: window.location.href,
+      });
+    }
+  });
+  $('btn-enable-notifications')?.addEventListener('click', async () => {
+    const btn = $('btn-enable-notifications');
+    if (typeof Notification === 'undefined') {
+      if (btn) btn.textContent = 'Notifications Unsupported';
+      updateDashboardOverview();
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (btn) {
+        btn.textContent =
+          perm === 'granted'
+            ? 'Persistent Alerts Enabled ✓'
+            : perm === 'denied'
+              ? 'Alerts Blocked in Browser'
+              : 'Enable Persistent Alerts';
+      }
+    } catch (_) {}
+    updateDashboardOverview();
+  });
+
+  // Copy / Share Live Track Link
+  $('btn-copy-track-link')?.addEventListener('click', async () => {
+    const btn = $('btn-copy-track-link');
+    const token = state.token || $('guardian-token-input')?.value.trim() || new URLSearchParams(window.location.search).get('track');
+    const url = token
+      ? `${window.location.origin}/?track=${encodeURIComponent(token)}`
+      : window.location.href;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = 'Track Link Copied ✓';
+        setTimeout(() => {
+          btn.textContent = orig;
+        }, 2000);
+      }
+    } catch (_) {}
+  });
+
+  // Safe Places Filter, Refresh & Reset Map Pin
+  document.querySelectorAll('.safe-places-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      safePlaces.setFilter(btn.dataset.filter || 'all');
+    });
+  });
+  $('btn-refresh-safe-places')?.addEventListener('click', () => {
+    const pos = state.latestPosition || state.lastRealGps || { lat: state.demoLat, lng: state.demoLng };
+    if (pos && Number.isFinite(Number(pos.lat)) && Number.isFinite(Number(pos.lng))) {
+      void safePlaces.load(Number(pos.lat), Number(pos.lng), { force: true });
+    }
+  });
+  $('btn-reset-map-victim')?.addEventListener('click', () => {
+    state.mapPinnedToPlace = false;
+    $('btn-reset-map-victim')?.classList.add('hidden');
+    const pos = state.latestPosition || state.lastRealGps || { lat: state.demoLat, lng: state.demoLng };
+    if (pos && Number.isFinite(Number(pos.lat)) && Number.isFinite(Number(pos.lng))) {
+      updateGpsReadouts(pos);
+      updateLiveMap(Number(pos.lat), Number(pos.lng), { forceCenter: true });
+    }
   });
 
   // Live Alert & Google Map Controls
-  $('btn-connect-sse')?.addEventListener('click', () => {
-    const token = $('guardian-token-input').value.trim();
-    if (token) connectGuardianSse(token);
+  const showLiveError = (msg) => {
+    const errEl = $('live-action-error');
+    if (!errEl) return;
+    if (!msg) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+      return;
+    }
+    errEl.textContent = msg;
+    errEl.classList.remove('hidden');
+  };
+
+  $('btn-connect-sse')?.addEventListener('click', async () => {
+    showLiveError('');
+    const token = $('guardian-token-input')?.value.trim();
+    if (!token) {
+      showLiveError('Enter an active SOS session token first.');
+      return;
+    }
+    try {
+      await connectGuardianSse(token, { monitorAsGuardian: true });
+    } catch (err) {
+      showLiveError(err?.message || 'Unable to connect to live session.');
+    }
   });
   $('btn-guardian-checkin')?.addEventListener('click', async () => {
     if (!state.token) return;
-    await apiJson('/api/checkin', {
-      method: 'POST',
-      body: JSON.stringify({ token: state.token }),
-    });
-    await refreshLogsAndRender(state.token);
+    showLiveError('');
+    try {
+      await apiJson('/api/checkin', {
+        method: 'POST',
+        body: JSON.stringify({ token: state.token }),
+      });
+      await refreshLogsAndRender(state.token);
+    } catch (err) {
+      showLiveError(err?.message || 'Disguised check-in failed.');
+    }
   });
   $('btn-guardian-tier3')?.addEventListener('click', async () => {
     if (!state.token) return;
-    await apiJson('/api/escalate', {
-      method: 'POST',
-      body: JSON.stringify({ token: state.token, tier: 'TIER_3_CRITICAL' }),
-    });
-    await refreshLogsAndRender(state.token);
+    showLiveError('');
+    try {
+      await apiJson('/api/escalate', {
+        method: 'POST',
+        body: JSON.stringify({ token: state.token, tier: 'TIER_3_CRITICAL' }),
+      });
+      await refreshLogsAndRender(state.token);
+    } catch (err) {
+      showLiveError(err?.message || 'Tier 3 escalation failed.');
+    }
   });
   $('btn-guardian-disarm')?.addEventListener('click', async () => {
     if (!state.token) return;
-    await apiJson('/api/disarm', {
-      method: 'POST',
-      body: JSON.stringify({ token: state.token }),
-    });
-    await refreshLogsAndRender(state.token);
+    showLiveError('');
+    try {
+      await apiJson('/api/disarm', {
+        method: 'POST',
+        body: JSON.stringify({ token: state.token }),
+      });
+      handleSessionDisarmed();
+      await refreshLogsAndRender(state.token);
+    } catch (err) {
+      showLiveError(err?.message || 'Disarm request failed.');
+    }
   });
 }
 
@@ -1165,6 +1923,21 @@ function init3DScrollAndAccount() {
   $('btn-logout')?.addEventListener('click', async () => {
     await apiJson('/api/auth/logout', { method: 'POST' }).catch(() => {});
     localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    state.guardianMonitorActive = false;
+    state.isArmed = false;
+    state.token = null;
+    if (state.eventSource) {
+      state.eventSource.close();
+      state.eventSource = null;
+    }
+    stopVictimBackgroundLoops();
+    stopLogsPolling();
+    if (state.trackPollTimer) {
+      clearInterval(state.trackPollTimer);
+      state.trackPollTimer = null;
+    }
+    sirenAlarm.stop();
+    if (edgeEngine.isListening) edgeEngine.stop();
     applyAccountHeader(null);
     switchTab('welcome');
     window.scrollTo({ top: 0, behavior: 'smooth' });

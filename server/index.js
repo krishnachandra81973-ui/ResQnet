@@ -3,24 +3,113 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEscalationEngine } from './escalationEngine.js';
-import { deliverExternalNotifications } from './ghostDispatch.js';
+import { deliverExternalNotifications, formatE164, isValidNtfyTopic, normalizeNtfyTopic } from './ghostDispatch.js';
+import { createSafePlacesLookup, lookupSafePlaces } from './safePlaces.js';
 import authRouter from './auth.js';
 import { getSupabaseAdmin, isSupabaseConfigured, requireAuth, requireOwnedSession, requireSseTicket } from './supabase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const EXTRA_CONTACT_PREFIX = '[Extra] ';
+
+function isMissingColumnError(error) {
+  if (!error) return false;
+  return (
+    error.status === 400 ||
+    error.code === 'PGRST204' ||
+    error.code === '42703' ||
+    /could not find .* column|column .* does not exist/i.test(error.message || '')
+  );
+}
+
+function normalizeContactListInput(list, defaultName = 'Emergency contact') {
+  if (!Array.isArray(list)) return [];
+  const normalized = [];
+  for (const item of list) {
+    if (typeof item === 'string') {
+      const raw = item.trim();
+      if (!raw) continue;
+      const phone = formatE164(raw);
+      normalized.push({
+        name: defaultName,
+        phone: phone || raw,
+        whatsapp: phone || raw,
+        sms: true,
+        saved: true
+      });
+      continue;
+    }
+    if (!item || typeof item !== 'object') continue;
+    const rawPhone = item.phone != null ? String(item.phone).trim() : '';
+    const phone = rawPhone ? formatE164(rawPhone) : '';
+    const email = item.email ? String(item.email).trim() : '';
+    if (!rawPhone && !email) continue;
+    const cleanName = String(item.name || defaultName)
+      .replace(/^\[Extra\]\s*/i, '')
+      .trim()
+      .slice(0, 80) || defaultName;
+    normalized.push({
+      ...(item.id ? { id: item.id } : {}),
+      name: cleanName,
+      phone: phone || rawPhone,
+      whatsapp: item.whatsapp !== undefined ? (item.whatsapp ? (formatE164(item.whatsapp) || String(item.whatsapp).trim()) : '') : (phone || rawPhone),
+      ...(email ? { email } : {}),
+      sms: item.sms !== false && item.sms_enabled !== false && item.smsEnabled !== false,
+      saved: true
+    });
+  }
+  return normalized;
+}
+
+function normalizeContactsPayload(contacts = {}) {
+  return {
+    circle1: normalizeContactListInput(contacts.circle1, 'Guardian 1'),
+    circle2: normalizeContactListInput(contacts.circle2, 'Guardian 2'),
+    additional: normalizeContactListInput(contacts.additional, 'Additional Contact'),
+    securityWebhook: typeof contacts.securityWebhook === 'string' ? contacts.securityWebhook.trim() : ''
+  };
+}
+
+function hasAnyContacts(contacts) {
+  if (!contacts || typeof contacts !== 'object') return false;
+  return Boolean(
+    (Array.isArray(contacts.circle1) && contacts.circle1.length > 0) ||
+    (Array.isArray(contacts.circle2) && contacts.circle2.length > 0) ||
+    (Array.isArray(contacts.additional) && contacts.additional.length > 0)
+  );
+}
 
 export function createApp(options = {}) {
   const app = express();
   const pendingDispatchPromises = new Set();
-  const engine = createEscalationEngine({ ...options, onDispatch: (dispatches) => {
-    // Each callback receives only the newly-created records, including timer/BLE paths.
-    const deliveryPromise = deliverExternalNotifications(dispatches)
-      .catch(() => {})
-      .finally(() => pendingDispatchPromises.delete(deliveryPromise));
-    pendingDispatchPromises.add(deliveryPromise);
-    if (typeof options.onDispatch === 'function') options.onDispatch(dispatches);
-  } });
+  const safePlacesLookup =
+    typeof options.safePlacesLookup === 'function'
+      ? options.safePlacesLookup
+      : (options.safePlacesFetchImpl ? createSafePlacesLookup({ fetchImpl: options.safePlacesFetchImpl }) : lookupSafePlaces);
+
+  const engine = createEscalationEngine({
+    ...options,
+    onDispatch: (dispatches) => {
+      // Each callback receives only the newly-created records, including timer/BLE paths.
+      const deliveryPromise = deliverExternalNotifications(dispatches, {
+        fetchImpl: options.fetchImpl,
+        ntfyEnabled: options.ntfyEnabled
+      })
+        .catch(() => {})
+        .finally(() => pendingDispatchPromises.delete(deliveryPromise));
+      pendingDispatchPromises.add(deliveryPromise);
+      if (typeof options.onDispatch === 'function') options.onDispatch(dispatches);
+      return deliveryPromise;
+    }
+  });
+
+  async function flushPendingDispatches() {
+    await engine.flushPendingDispatches();
+    while (pendingDispatchPromises.size) {
+      await Promise.all([...pendingDispatchPromises]);
+    }
+  }
+
   const publicDir = options.publicDir || path.resolve(__dirname, '../public');
 
   app.use(express.json({ limit: '1mb' }));
@@ -58,52 +147,289 @@ export function createApp(options = {}) {
     res.json({ ok: true, service: 'resqnet', timestamp: new Date().toISOString() });
   });
 
-  app.use('/api', (req, res, next) => (req.path === '/health' || req.path.startsWith('/events/') || (req.method === 'GET' && req.path.startsWith('/track/'))) ? next() : requireAuth(req, res, next));
+  app.use('/api', (req, res, next) =>
+    (req.path === '/health' ||
+      req.path.startsWith('/events/') ||
+      (req.method === 'GET' && req.path === '/safe-places') ||
+      (req.method === 'GET' && req.path.startsWith('/track/')))
+      ? next()
+      : requireAuth(req, res, next)
+  );
+
+  app.get('/api/safe-places', async (req, res, next) => {
+    try {
+      const result = await safePlacesLookup({
+        lat: req.query.lat,
+        lng: req.query.lng,
+        radius: req.query.radius
+      });
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
 
   const testMode = process.env.NODE_ENV === 'test' && process.env.ALLOW_INSECURE_TEST_AUTH === 'true';
   const useMemoryStore = testMode || !isSupabaseConfigured();
 
   async function readUserContacts(userId) {
-    if (useMemoryStore) return engine.getConfig().contacts;
-    const { data, error } = await getSupabaseAdmin().from('emergency_contacts').select('id,name,phone,whatsapp_enabled,sms_enabled,circle').eq('user_id', userId).order('created_at');
+    if (useMemoryStore) {
+      const contacts = engine.getConfig().contacts;
+      return {
+        circle1: (contacts.circle1 || []).map((c) => ({ ...c, saved: true })),
+        circle2: (contacts.circle2 || []).map((c) => ({ ...c, saved: true })),
+        additional: (contacts.additional || []).map((c) => ({ ...c, saved: true })),
+        securityWebhook: contacts.securityWebhook || ''
+      };
+    }
+    const { data, error } = await getSupabaseAdmin()
+      .from('emergency_contacts')
+      .select('id,name,phone,whatsapp_enabled,sms_enabled,circle')
+      .eq('user_id', userId)
+      .order('created_at');
     if (error) throw error;
-    return { circle1: data.filter((c) => c.circle === 1).map((c) => ({ id:c.id,name:c.name,phone:c.phone,whatsapp:c.whatsapp_enabled?c.phone:'',sms:c.sms_enabled })), circle2: data.filter((c) => c.circle === 2).map((c) => ({ id:c.id,name:c.name,phone:c.phone,whatsapp:c.whatsapp_enabled?c.phone:'',sms:c.sms_enabled })), securityWebhook: '' };
+
+    const circle1 = [];
+    const circle2 = [];
+    const additional = [];
+    for (const c of data || []) {
+      const base = {
+        id: c.id,
+        name: c.name,
+        phone: c.phone,
+        whatsapp: c.whatsapp_enabled ? c.phone : '',
+        sms: c.sms_enabled,
+        saved: true
+      };
+      if (c.circle === 1) {
+        circle1.push(base);
+      } else if (c.circle === 2 && typeof c.name === 'string' && c.name.startsWith(EXTRA_CONTACT_PREFIX)) {
+        additional.push({
+          ...base,
+          name: c.name.slice(EXTRA_CONTACT_PREFIX.length).trim() || 'Additional Contact'
+        });
+      } else {
+        circle2.push(base);
+      }
+    }
+    return { circle1, circle2, additional, securityWebhook: '' };
+  }
+
+  async function readUserProfileConfig(userId) {
+    if (useMemoryStore) return {};
+    const { data, error } = await getSupabaseAdmin()
+      .from('profiles')
+      .select('wake_phrase,ntfy_topic')
+      .eq('id', userId)
+      .maybeSingle();
+    if (error) {
+      if (isMissingColumnError(error)) return {};
+      throw error;
+    }
+    const out = {};
+    if (typeof data?.wake_phrase === 'string' && data.wake_phrase.trim()) {
+      out.wakePhrase = data.wake_phrase.trim();
+    }
+    if (typeof data?.ntfy_topic === 'string') {
+      out.ntfyTopic = normalizeNtfyTopic(data.ntfy_topic);
+    }
+    return out;
+  }
+
+  async function writeUserProfileConfig(userId, { wakePhrase, ntfyTopic }) {
+    if (useMemoryStore) return;
+    const patch = {};
+    if (typeof wakePhrase === 'string' && wakePhrase.trim()) {
+      patch.wake_phrase = wakePhrase.trim();
+    }
+    if (ntfyTopic !== undefined) {
+      patch.ntfy_topic = ntfyTopic || null;
+    }
+    if (!Object.keys(patch).length) return;
+    patch.updated_at = new Date().toISOString();
+    const { error } = await getSupabaseAdmin()
+      .from('profiles')
+      .update(patch)
+      .eq('id', userId);
+    if (error && !isMissingColumnError(error)) {
+      throw error;
+    }
   }
 
   app.get('/api/config', async (req, res, next) => {
-    try { const config = engine.getConfig(); config.contacts = await readUserContacts(req.user.id); res.json({ ok: true, config }); } catch (e) { next(e); }
+    try {
+      const config = engine.getConfig();
+      config.contacts = await readUserContacts(req.user.id);
+      if (!useMemoryStore) {
+        const profileCfg = await readUserProfileConfig(req.user.id);
+        if (profileCfg.wakePhrase) config.wakePhrase = profileCfg.wakePhrase;
+        if (profileCfg.ntfyTopic !== undefined) config.ntfyTopic = profileCfg.ntfyTopic;
+      }
+      res.json({ ok: true, config });
+    } catch (e) {
+      next(e);
+    }
   });
 
   app.post('/api/config', async (req, res, next) => {
     try {
       const body = req.body || {};
-      const contacts = body.contacts || {};
-      if (useMemoryStore) { const config=engine.updateConfig({wakePhrase:body.wakePhrase,contacts}); return res.json({ok:true,config}); }
+      let sanitizedNtfyTopic;
+      if (body.ntfyTopic !== undefined) {
+        sanitizedNtfyTopic = normalizeNtfyTopic(body.ntfyTopic);
+        if (sanitizedNtfyTopic && !isValidNtfyTopic(sanitizedNtfyTopic)) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Invalid ntfy.sh topic. Use 1-64 letters, numbers, underscores, or hyphens.'
+          });
+        }
+      }
+
+      const contacts = normalizeContactsPayload(body.contacts || {});
+
+      for (const c of [...contacts.circle1, ...contacts.circle2, ...contacts.additional]) {
+        if (c.phone && !/^\+[1-9]\d{7,14}$/.test(c.phone)) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Emergency contact numbers must use international format, e.g. +919876543210.'
+          });
+        }
+      }
+
+      if (useMemoryStore) {
+        const config = engine.updateConfig({
+          wakePhrase: body.wakePhrase,
+          ...(sanitizedNtfyTopic !== undefined ? { ntfyTopic: sanitizedNtfyTopic } : {}),
+          contacts
+        });
+        return res.json({ ok: true, config });
+      }
+
       const db = getSupabaseAdmin();
-      const rows = [...(contacts.circle1 || []).map((c) => ({...c,circle:1})), ...(contacts.circle2 || []).map((c) => ({...c,circle:2}))].filter((c) => c.phone);
-      for (const c of rows) { if (!/^\+[1-9]\d{7,14}$/.test(c.phone)) return res.status(400).json({ok:false,error:'Emergency contact numbers must use international format, e.g. +919876543210.'}); }
-      const { error: replaceError } = await db.rpc('replace_emergency_contacts', { p_user_id: req.user.id, p_contacts: rows.map((c) => ({ name:String(c.name||'Emergency contact').slice(0,80), phone:c.phone, whatsapp_enabled:c.whatsapp_enabled !== false, sms_enabled:c.sms_enabled !== false, circle:c.circle })) });
+      const rows = [
+        ...contacts.circle1.map((c) => ({
+          name: String(c.name || 'Guardian 1').replace(/^\[Extra\]\s*/i, '').slice(0, 80),
+          phone: c.phone,
+          whatsapp_enabled: c.whatsapp !== '' && c.whatsapp_enabled !== false,
+          sms_enabled: c.sms !== false && c.sms_enabled !== false,
+          circle: 1
+        })),
+        ...contacts.circle2.map((c) => ({
+          name: String(c.name || 'Guardian 2').replace(/^\[Extra\]\s*/i, '').slice(0, 80),
+          phone: c.phone,
+          whatsapp_enabled: c.whatsapp !== '' && c.whatsapp_enabled !== false,
+          sms_enabled: c.sms !== false && c.sms_enabled !== false,
+          circle: 2
+        })),
+        ...contacts.additional.map((c) => {
+          const baseName = String(c.name || 'Additional Contact').replace(/^\[Extra\]\s*/i, '').trim() || 'Additional Contact';
+          return {
+            name: `${EXTRA_CONTACT_PREFIX}${baseName.slice(0, 80 - EXTRA_CONTACT_PREFIX.length)}`,
+            phone: c.phone,
+            whatsapp_enabled: c.whatsapp !== '' && c.whatsapp_enabled !== false,
+            sms_enabled: c.sms !== false && c.sms_enabled !== false,
+            circle: 2
+          };
+        })
+      ].filter((c) => c.phone);
+
+      const { error: replaceError } = await db.rpc('replace_emergency_contacts', {
+        p_user_id: req.user.id,
+        p_contacts: rows
+      });
       if (replaceError) throw replaceError;
-      const config = engine.updateConfig({ wakePhrase: body.wakePhrase }); config.contacts = await readUserContacts(req.user.id);
+
+      await writeUserProfileConfig(req.user.id, {
+        wakePhrase: body.wakePhrase,
+        ntfyTopic: sanitizedNtfyTopic
+      });
+
+      const config = engine.updateConfig({
+        wakePhrase: body.wakePhrase,
+        ...(sanitizedNtfyTopic !== undefined ? { ntfyTopic: sanitizedNtfyTopic } : {})
+      });
+      config.contacts = await readUserContacts(req.user.id);
+      const profileCfg = await readUserProfileConfig(req.user.id);
+      if (profileCfg.wakePhrase) config.wakePhrase = profileCfg.wakePhrase;
+      if (profileCfg.ntfyTopic !== undefined) config.ntfyTopic = profileCfg.ntfyTopic;
+
       res.json({ ok: true, config });
-    } catch (e) { next(e); }
+    } catch (e) {
+      next(e);
+    }
   });
 
-  app.get('/api/contacts', async (req,res,next) => { try { const contacts=await readUserContacts(req.user.id); res.json({ok:true,contacts}); } catch(e){next(e);} });
+  app.get('/api/contacts', async (req, res, next) => {
+    try {
+      const contacts = await readUserContacts(req.user.id);
+      res.json({ ok: true, contacts });
+    } catch (e) {
+      next(e);
+    }
+  });
 
   app.post('/api/arm', async (req, res, next) => {
     try {
-      const contacts = await readUserContacts(req.user.id);
-      const result = engine.armSession({ ...(req.body || {}), contacts });
-      if (pendingDispatchPromises.size) {
-        await Promise.all([...pendingDispatchPromises]);
+      const body = req.body || {};
+      let ntfyTopic;
+      if (body.ntfyTopic !== undefined) {
+        ntfyTopic = normalizeNtfyTopic(body.ntfyTopic);
+        if (ntfyTopic && !isValidNtfyTopic(ntfyTopic)) {
+          return res.status(400).json({
+            ok: false,
+            error: 'Invalid ntfy.sh topic. Use 1-64 letters, numbers, underscores, or hyphens.'
+          });
+        }
       }
-      const loc = req.body?.location || {};
+
+      let contacts = await readUserContacts(req.user.id);
+      if (!hasAnyContacts(contacts) && body.contacts && typeof body.contacts === 'object') {
+        const bodyContacts = normalizeContactsPayload(body.contacts);
+        if (hasAnyContacts(bodyContacts)) {
+          contacts = bodyContacts;
+        }
+      }
+
+      if (!useMemoryStore && !ntfyTopic) {
+        const profileCfg = await readUserProfileConfig(req.user.id);
+        if (profileCfg.ntfyTopic) ntfyTopic = profileCfg.ntfyTopic;
+      }
+
+      const result = engine.armSession({
+        ...body,
+        contacts,
+        ...(ntfyTopic ? { ntfyTopic } : {})
+      });
+      await flushPendingDispatches();
+
+      const loc = body.location || {};
+      const resolvedNtfyTopic = ntfyTopic || engine.getConfig().ntfyTopic || '';
       if (!useMemoryStore) {
-        const { error: saveError } = await getSupabaseAdmin().from('sos_sessions').insert({ token:result.token,user_id:req.user.id,source:req.body?.source || 'passive_fusion',latitude:Number.isFinite(Number(loc.lat))?Number(loc.lat):null,longitude:Number.isFinite(Number(loc.lng))?Number(loc.lng):null,accuracy_m:Number.isFinite(Number(loc.accuracy))?Number(loc.accuracy):null,last_heartbeat_at:new Date().toISOString(),next_deadline_at:new Date(Date.now()+Number(process.env.HEARTBEAT_INTERVAL_MS||15000)*2).toISOString() });
+        const { error: saveError } = await getSupabaseAdmin().from('sos_sessions').insert({
+          token: result.token,
+          user_id: req.user.id,
+          source: body.source || 'passive_fusion',
+          latitude: Number.isFinite(Number(loc.lat)) ? Number(loc.lat) : null,
+          longitude: Number.isFinite(Number(loc.lng)) ? Number(loc.lng) : null,
+          accuracy_m: Number.isFinite(Number(loc.accuracy)) ? Number(loc.accuracy) : null,
+          last_heartbeat_at: new Date().toISOString(),
+          next_deadline_at: new Date(Date.now() + Number(process.env.HEARTBEAT_INTERVAL_MS || 15000) * 2).toISOString()
+        });
         if (saveError) throw saveError;
+
+        const sessionRow = await getSupabaseAdmin().from('sos_sessions').select('id').eq('token', result.token).single();
+        if (sessionRow.error) throw sessionRow.error;
+        await getSupabaseAdmin().from('sos_events').insert({
+          user_id: req.user.id,
+          session_id: sessionRow.data.id,
+          event_type: 'SOS_ARMED',
+          payload: {
+            source: body.source,
+            location: loc,
+            ...(resolvedNtfyTopic ? { ntfyTopic: resolvedNtfyTopic } : {})
+          }
+        });
       }
-      if (!useMemoryStore) { const sessionRow=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',result.token).single(); if(sessionRow.error) throw sessionRow.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:sessionRow.data.id,event_type:'SOS_ARMED',payload:{source:req.body?.source,location:loc}}); }
       res.json(result);
     } catch (err) {
       next(err);
@@ -218,21 +544,25 @@ export function createApp(options = {}) {
     }
   });
 
-  app.post('/api/simulate-heartbeat-loss', requireOwnedSession, (req, res, next) => {
+  app.post('/api/simulate-heartbeat-loss', requireOwnedSession, async (req, res, next) => {
     try {
       const { token, missedCount } = req.body || {};
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
-      res.json(engine.simulateHeartbeatLoss(token, missedCount));
+      const result = engine.simulateHeartbeatLoss(token, missedCount);
+      await flushPendingDispatches();
+      res.json(result);
     } catch (err) {
       next(err);
     }
   });
 
-  app.post('/api/ble-witness', (req, res, next) => {
+  app.post('/api/ble-witness', async (req, res, next) => {
     try {
-      res.json(engine.processBleWitness(req.body || {}));
+      const result = engine.processBleWitness(req.body || {});
+      await flushPendingDispatches();
+      res.json(result);
     } catch (err) {
       next(err);
     }
@@ -245,6 +575,7 @@ export function createApp(options = {}) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
       const result = engine.escalateSession(token, { tier, reason });
+      await flushPendingDispatches();
       if (!useMemoryStore) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'SOS_ESCALATED',payload:{tier:result.tier,reason}}); }
       if (!useMemoryStore) await getSupabaseAdmin().from('sos_sessions').update({tier:result.tier,updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
@@ -272,6 +603,7 @@ export function createApp(options = {}) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
       const result = engine.disarmSession(token, { reason });
+      await flushPendingDispatches();
       if (!useMemoryStore) await getSupabaseAdmin().from('sos_sessions').update({status:'CLOSED',tier:result.tier,ended_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
     } catch (err) {

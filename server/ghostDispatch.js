@@ -2,16 +2,39 @@ import crypto from 'node:crypto';
 
 /**
  * Server-side Ghost Dispatch engine.
- * Dispatches SMS, WhatsApp, Email, and Security Webhook alerts from the server
- * so zero messages, call logs, or sent-folder traces appear on the victim's phone.
+ * Dispatches SMS, Email, Security Webhook, and ntfy.sh alerts from the server
+ * so zero messages or sent-folder traces appear on the victim's phone.
  */
+
+const NATIVE_FETCH = globalThis.fetch;
+
+export function normalizeNtfyTopic(raw) {
+  if (raw == null) return '';
+  let val = String(raw).trim();
+  val = val.replace(/^https?:\/\/ntfy\.sh\//i, '').replace(/^\/+|\/+$/g, '').trim();
+  return val;
+}
+
+export function isValidNtfyTopic(topic) {
+  if (!topic) return true;
+  return /^[A-Za-z0-9_-]{1,64}$/.test(topic);
+}
+
+export function formatE164(raw) {
+  if (!raw) return '';
+  const cleaned = String(raw).replace(/[^\d+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) return cleaned;
+  if (cleaned.length === 10) return `+91${cleaned}`;
+  return `+${cleaned}`;
+}
 
 function normalizeContactList(list) {
   if (!Array.isArray(list)) return [];
   return list
     .map((entry) => {
       if (typeof entry === 'string') {
-        return { name: entry, phone: entry, whatsapp: entry, email: null };
+        return { name: entry, phone: entry, whatsapp: entry, email: null, smsEnabled: true };
       }
       if (entry && typeof entry === 'object') {
         return {
@@ -28,18 +51,31 @@ function normalizeContactList(list) {
     .filter(Boolean);
 }
 
-export function formatE164(raw) {
-  if (!raw) return '';
-  const cleaned = String(raw).replace(/[^\d+]/g, '');
-  if (!cleaned) return '';
-  if (cleaned.startsWith('+')) return cleaned;
-  if (cleaned.length === 10) return `+91${cleaned}`;
-  return `+${cleaned}`;
+function deduplicateContacts(lists) {
+  const seenPhones = new Set();
+  const seenEmails = new Set();
+  const result = [];
+  for (const contact of lists.flat()) {
+    const normPhone = formatE164(contact.phone);
+    const normEmail = String(contact.email || '').trim().toLowerCase();
+    if (normPhone) {
+      if (seenPhones.has(normPhone)) continue;
+      seenPhones.add(normPhone);
+    } else if (normEmail) {
+      if (seenEmails.has(normEmail)) continue;
+      seenEmails.add(normEmail);
+    }
+    result.push(contact);
+  }
+  return result;
 }
 
-function getDeliveryMode(channel) {
+export function getDeliveryMode(channel) {
+  if (channel === 'ntfy') {
+    return 'live_ntfy';
+  }
   if (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER) {
-    return channel === 'voice_call' ? 'live_twilio_voice' : 'live_twilio_sms';
+    if (channel === 'sms') return 'live_twilio_sms';
   }
   return 'simulated_dispatch';
 }
@@ -60,66 +96,74 @@ function createLogEntry({ token, tier, channel, recipient, payload, reason }) {
   };
 }
 
-const DEFAULT_VOICE_TWIML =
-  '<Response><Say voice="Polly.Aditi" language="en-IN">Emergency alert from ResQnet. Please check message now.</Say><Pause length="1"/><Hangup/></Response>';
-
-export async function sendTwilioVoiceCall({ to, twiml = DEFAULT_VOICE_TWIML }) {
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  const fromNumber = process.env.TWILIO_FROM_NUMBER;
-  if (!accountSid || !authToken || !fromNumber) {
-    return { ok: false, status: 0, sid: null, skipped: true };
-  }
-  const auth = Buffer.from(`${accountSid}:${authToken}`).toString('base64');
-  const form = new URLSearchParams({
-    To: to,
-    From: fromNumber,
-    Twiml: twiml
-  });
-  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Basic ${auth}`,
-      'Content-Type': 'application/x-www-form-urlencoded'
-    },
-    body: form.toString()
-  });
-  const result = await res.json().catch(() => ({}));
-  return { ok: res.ok, status: res.status, sid: result.sid || null };
-}
-
 /**
- * Actually sends WhatsApp messages, SMS, and Voice Calls via Twilio API or Meta Cloud API
- * when credentials are present in environment variables.
+ * Actually sends SMS via Twilio API and push alerts via ntfy.sh
+ * when credentials or ntfy topics are present.
  */
-export async function deliverExternalNotifications(logs = []) {
+export async function deliverExternalNotifications(logs = [], options = {}) {
   const outbound = (logs || []).filter(
-    (l) => l.channel === 'sms' || l.channel === 'voice_call'
+    (l) => l.channel === 'sms' || l.channel === 'ntfy'
   );
   if (!outbound.length) return;
   const useTwilioSms = Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER);
+  const hasInjectedFetch = typeof options.fetchImpl === 'function';
+  const hasMockedGlobalFetch = globalThis.fetch !== NATIVE_FETCH;
+  const fetchFn = hasInjectedFetch ? options.fetchImpl : globalThis.fetch;
+  const allowNtfyInTest =
+    process.env.NODE_ENV !== 'test' ||
+    process.env.ALLOW_TEST_NTFY_FETCH === 'true' ||
+    hasInjectedFetch ||
+    hasMockedGlobalFetch ||
+    Boolean(options.ntfyEnabled);
 
   await Promise.all(
     outbound.map(async (entry) => {
-      const toE164 = formatE164(entry.recipient);
-      const bodyText = entry.payload?.message || entry.payload?.body || 'Emergency alert from ResQnet.';
-      if (!toE164) { entry.status = 'FAILED_INVALID_RECIPIENT'; return; }
-
       try {
-        if (entry.channel === 'voice_call' && useTwilioSms) {
-          const { ok, status, sid } = await sendTwilioVoiceCall({
-            to: toE164,
-            twiml: DEFAULT_VOICE_TWIML
+        if (entry.channel === 'ntfy') {
+          const topic = normalizeNtfyTopic(entry.recipient || entry.payload?.topic);
+          if (!topic || !isValidNtfyTopic(topic)) {
+            entry.status = 'FAILED_INVALID_NTFY_TOPIC';
+            return;
+          }
+          if (!allowNtfyInTest || typeof fetchFn !== 'function') {
+            entry.status = 'SKIPPED_TEST_NTFY';
+            return;
+          }
+          const headers = {
+            Title: entry.payload?.title || (entry.tier === 'DISARMED' ? 'RESQNET SOS DISARMED' : `RESQNET SOS ALERT [${entry.tier}]`),
+            Priority: entry.payload?.priority || (entry.tier === 'DISARMED' ? '3' : 'urgent'),
+            Tags: entry.payload?.tags || (entry.tier === 'DISARMED' ? 'white_check_mark,resqnet' : 'rotating_light,sos,warning'),
+            'Content-Type': 'text/plain; charset=utf-8'
+          };
+          const clickUrl = entry.payload?.click || entry.payload?.trackUrl;
+          if (clickUrl) headers.Click = clickUrl;
+          const bodyText = entry.payload?.body || entry.payload?.message || 'ResQnet emergency alert.';
+          const res = await fetchFn(`https://ntfy.sh/${encodeURIComponent(topic)}`, {
+            method: 'POST',
+            headers,
+            body: bodyText,
+            signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined
           });
-          entry.status = ok ? 'SENT_VOICE_CALL_TWILIO' : `TWILIO_HTTP_${status}`;
-          entry.providerMessageId = sid || null;
-        } else if (entry.channel === 'voice_call') {
-          entry.status = 'NOT_CONFIGURED_VOICE_CALL';
-        } else if (entry.channel === 'sms' && useTwilioSms) {
+          entry.status = res.ok ? 'SENT_NTFY' : `NTFY_HTTP_${res.status}`;
+          return;
+        }
+
+        const toE164 = formatE164(entry.recipient);
+        const bodyText = entry.payload?.message || entry.payload?.body || 'Emergency alert from ResQnet.';
+        if (!toE164) {
+          entry.status = 'FAILED_INVALID_RECIPIENT';
+          return;
+        }
+
+        if (entry.channel === 'sms' && useTwilioSms) {
           const sid = process.env.TWILIO_ACCOUNT_SID;
           const auth = Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64');
           const form = new URLSearchParams({ From: process.env.TWILIO_FROM_NUMBER, To: toE164, Body: bodyText });
-          const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, { method: 'POST', headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: form.toString() });
+          const res = await fetchFn(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+            method: 'POST',
+            headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: form.toString()
+          });
           const result = await res.json().catch(() => ({}));
           entry.status = res.ok ? 'SENT_SMS_TWILIO' : `TWILIO_HTTP_${res.status}`;
           entry.providerMessageId = result.sid || null;
@@ -141,7 +185,12 @@ export function dispatchForTier(session, config, tier, context = {}) {
   const reason = context.reason || tier;
   const circle1 = normalizeContactList(config?.contacts?.circle1);
   const circle2 = normalizeContactList(config?.contacts?.circle2);
+  const additional = normalizeContactList(config?.contacts?.additional);
+  const allTargets = deduplicateContacts([circle1, circle2, additional]);
   const securityWebhook = config?.contacts?.securityWebhook || '';
+  const rawNtfy = normalizeNtfyTopic(config?.ntfyTopic);
+  const ntfyTopic = rawNtfy && isValidNtfyTopic(rawNtfy) ? rawNtfy : '';
+
   const baseUrl = String(config?.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   const dashboardUrl = `${baseUrl}/#guardian?token=${encodeURIComponent(session.token)}`;
   const trackUrl = `${baseUrl}/?track=${encodeURIComponent(session.token)}`;
@@ -152,38 +201,64 @@ export function dispatchForTier(session, config, tier, context = {}) {
     ? `help me now — Live Location: ${liveLocationUrl}`
     : `help me now — Live encrypted feed: ${dashboardUrl}`;
 
-  const emitVoiceCallLog = (contact) => {
-    if (!contact.phone) return;
+  const emitNtfyLog = ({ title, priority, tags, body }) => {
+    if (!ntfyTopic) return;
     logs.push(
       createLogEntry({
         token: session.token,
         tier,
-        channel: 'voice_call',
-        recipient: contact.phone,
+        channel: 'ntfy',
+        recipient: ntfyTopic,
         reason,
         payload: {
-          to: contact.phone,
-          contactName: contact.name,
-          voiceMessage: 'Emergency alert from ResQnet. Please check your message.',
-          hangupAfterSay: true
+          topic: ntfyTopic,
+          title,
+          priority,
+          tags,
+          click: trackUrl,
+          body,
+          message: body,
+          liveLocationUrl,
+          trackUrl
         }
       })
     );
   };
 
   if (tier === 'TIER_1_SILENT_WATCH') {
-    const targets = [...circle1, ...circle2];
-    for (const contact of targets) {
+    for (const contact of allTargets) {
       const alertText = `${helpNowMessage} | Live Track: ${trackUrl} (ResQnet emergency session ${session.token.slice(0, 8)} via ${session.source})`;
-      if (contact.phone && contact.smsEnabled) logs.push(createLogEntry({ token:session.token,tier,channel:'sms',recipient:contact.phone,reason,payload:{to:contact.phone,contactName:contact.name,message:alertText,body:alertText,liveLocationUrl,trackUrl} }));
-      emitVoiceCallLog(contact);
+      if (contact.phone && contact.smsEnabled) {
+        logs.push(
+          createLogEntry({
+            token: session.token,
+            tier,
+            channel: 'sms',
+            recipient: contact.phone,
+            reason,
+            payload: {
+              to: contact.phone,
+              contactName: contact.name,
+              message: alertText,
+              body: alertText,
+              liveLocationUrl,
+              trackUrl
+            }
+          })
+        );
+      }
     }
+    emitNtfyLog({
+      title: `RESQNET SOS ALERT [${tier}]`,
+      priority: 'urgent',
+      tags: 'rotating_light,sos,warning',
+      body: `help me now — Live Location: ${liveLocationUrl || 'Unavailable'}\nLive Track: ${trackUrl}`
+    });
   } else if (tier === 'TIER_2_ACTIVE_ESCALATION') {
-    const targets = [...circle1, ...circle2];
     const witnessNote = context.witnessGps
       ? ` Witness GPS: ${context.witnessGps.lat}, ${context.witnessGps.lng}.`
       : '';
-    for (const contact of targets) {
+    for (const contact of allTargets) {
       if (contact.phone && contact.smsEnabled) {
         logs.push(
           createLogEntry({
@@ -218,12 +293,15 @@ export function dispatchForTier(session, config, tier, context = {}) {
           })
         );
       }
-      emitVoiceCallLog(contact);
     }
+    emitNtfyLog({
+      title: `RESQNET SOS ALERT [${tier}]`,
+      priority: 'urgent',
+      tags: 'rotating_light,sos,warning',
+      body: `help me now — Live Location: ${liveLocationUrl || 'Unavailable'}\nReason: ${reason}.${witnessNote}\nLive Track: ${trackUrl}`
+    });
   } else if (tier === 'TIER_3_CRITICAL') {
-    const targets = [...circle1, ...circle2];
-    for (const contact of targets) {
-      emitVoiceCallLog(contact);
+    for (const contact of allTargets) {
       if (!contact.phone || !contact.smsEnabled) continue;
       logs.push(
         createLogEntry({
@@ -265,6 +343,12 @@ export function dispatchForTier(session, config, tier, context = {}) {
         })
       );
     }
+    emitNtfyLog({
+      title: `RESQNET SOS ALERT [${tier}]`,
+      priority: 'urgent',
+      tags: 'rotating_light,sos,warning',
+      body: `help me now — Live Location: ${liveLocationUrl || 'Unavailable'}\nCRITICAL SOS (${reason})\nLive Track: ${trackUrl}`
+    });
   } else if (tier === 'DISARMED') {
     for (const contact of circle1) {
       logs.push(
@@ -282,6 +366,12 @@ export function dispatchForTier(session, config, tier, context = {}) {
         })
       );
     }
+    emitNtfyLog({
+      title: 'RESQNET SOS DISARMED',
+      priority: '3',
+      tags: 'white_check_mark,resqnet',
+      body: `ResQnet session ${session.token.slice(0, 8)} closed (${reason}). Victim marked safe.\nLive Track: ${trackUrl}`
+    });
   }
 
   session.dispatches.push(...logs);

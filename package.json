@@ -6,7 +6,8 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test tests/api.test.js"
+    "test": "node --test tests/api.test.js",
+    "test:ui": "node tests/ui.e2e.mjs"
   },
   "dependencies": {
     "express": "^4.21.2",

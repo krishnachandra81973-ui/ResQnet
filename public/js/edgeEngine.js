@@ -27,6 +27,7 @@ export class EdgeEngine {
     this.recognition = null;
     this.recRestartTimer = null;
     this.lastTriggerAt = 0;
+    this.retriedAudioCapture = false;
     this.audioCtx = null;
     this.analyser = null;
     this.micStream = null;
@@ -40,8 +41,9 @@ export class EdgeEngine {
   }
 
   setWakePhrase(phrase) {
-    if (phrase && phrase.trim()) {
+    if (typeof phrase === 'string' && phrase.trim()) {
       this.wakePhrase = phrase.trim();
+      this.emitUpdate();
     }
   }
 
@@ -62,9 +64,13 @@ export class EdgeEngine {
   async start() {
     if (this.isListening) return;
     this.isListening = true;
+    this.lastTriggerAt = 0;
+    this.retriedAudioCapture = false;
+    this.lastSpeechError = null;
+    this.speechStatus = 'Mic ready — listening for phrase...';
 
     this.startSpeechRecognition();
-    await this.startAudioAnalyser();
+    await this.startAudioAnalyser().catch(() => {});
     this.startDeviceMotion();
 
     // Ambient baseline ticker for UI smoothness when no real mic/motion is active
@@ -81,8 +87,29 @@ export class EdgeEngine {
     this.emitUpdate();
   }
 
+  releaseAudioAnalyser() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.micStream) {
+      try {
+        this.micStream.getTracks().forEach((t) => t.stop());
+      } catch (_) {}
+      this.micStream = null;
+    }
+    if (this.audioCtx) {
+      try {
+        this.audioCtx.close();
+      } catch (_) {}
+      this.audioCtx = null;
+    }
+    this.analyser = null;
+  }
+
   stop() {
     this.isListening = false;
+    this.retriedAudioCapture = false;
     this.speechStatus = 'Standby';
     this.lastSpeechError = null;
     if (this.recRestartTimer) {
@@ -96,21 +123,7 @@ export class EdgeEngine {
       } catch (_) {}
       this.recognition = null;
     }
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    if (this.micStream) {
-      this.micStream.getTracks().forEach((t) => t.stop());
-      this.micStream = null;
-    }
-    if (this.audioCtx) {
-      try {
-        this.audioCtx.close();
-      } catch (_) {}
-      this.audioCtx = null;
-      this.analyser = null;
-    }
+    this.releaseAudioAnalyser();
     if (this.motionHandler) {
       window.removeEventListener('devicemotion', this.motionHandler);
       this.motionHandler = null;
@@ -123,10 +136,12 @@ export class EdgeEngine {
   }
 
   startSpeechRecognition() {
+    if (!this.isListening) return;
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      this.speechStatus = 'Speech Error: unsupported (SpeechRecognition unavailable)';
+      this.lastSpeechError = null;
+      this.speechStatus = 'Voice Shield active (RAM sensor mode)';
       this.emitUpdate();
       return;
     }
@@ -141,7 +156,7 @@ export class EdgeEngine {
       rec.onstart = () => {
         if (!this.isListening || this.recognition !== rec) return;
         this.lastSpeechError = null;
-        this.speechStatus = 'Mic ready';
+        this.speechStatus = 'Mic ready — listening for phrase...';
         this.emitUpdate();
       };
 
@@ -159,7 +174,7 @@ export class EdgeEngine {
         if (transcript) {
           this.lastTranscript = transcript;
           this.lastSpeechError = null;
-          this.speechStatus = 'Mic ready';
+          this.speechStatus = 'Mic ready — listening for phrase...';
         }
         if (matchedTranscript || this.matchesWakePhrase(transcript)) {
           this.triggerWakePhrase(matchedTranscript || transcript, 'speech_recognition');
@@ -171,13 +186,26 @@ export class EdgeEngine {
       rec.onerror = (event) => {
         const errCode = event?.error || 'unknown';
         if (errCode === 'aborted' && !this.isListening) return;
+        if (errCode === 'no-speech') {
+          this.lastSpeechError = null;
+          this.speechStatus = 'Mic ready — listening for phrase...';
+          this.emitUpdate();
+          return;
+        }
+        if (errCode === 'audio-capture' && this.micStream && !this.retriedAudioCapture) {
+          this.retriedAudioCapture = true;
+          this.lastSpeechError = null;
+          this.releaseAudioAnalyser();
+          this.speechStatus = 'Mic ready — retrying voice capture...';
+          this.emitUpdate();
+          return;
+        }
         this.lastSpeechError = errCode;
         const friendlyMap = {
           'not-allowed': 'not-allowed (mic permission denied)',
           'service-not-allowed': 'service-not-allowed (mic blocked)',
           network: 'network (speech service unreachable)',
           'audio-capture': 'audio-capture (no microphone found)',
-          'no-speech': 'no-speech (waiting for voice...)',
         };
         this.speechStatus = `Speech Error: ${friendlyMap[errCode] || errCode}`;
         this.emitUpdate();
@@ -209,10 +237,20 @@ export class EdgeEngine {
 
   async startAudioAnalyser() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (this.retriedAudioCapture) return;
     try {
-      this.micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!this.isListening) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      this.micStream = stream;
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
       this.audioCtx = new AudioCtx();
+      if (this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume().catch(() => {});
+      }
       const source = this.audioCtx.createMediaStreamSource(this.micStream);
       this.analyser = this.audioCtx.createAnalyser();
       this.analyser.fftSize = 256;
@@ -237,7 +275,7 @@ export class EdgeEngine {
       this.rafId = requestAnimationFrame(tick);
     } catch (_) {
       // Headless or mic denied -> graceful fallback
-      this.analyser = null;
+      this.releaseAudioAnalyser();
     }
   }
 
@@ -273,17 +311,20 @@ export class EdgeEngine {
   /**
    * Triggered either by live SpeechRecognition or the 1-click Simulate button.
    */
-  triggerWakePhrase(spokenText = this.wakePhrase, method = 'simulated') {
+  triggerWakePhrase(spokenText = this.wakePhrase, method = 'simulated', force = false) {
     const now = Date.now();
-    if (now - this.lastTriggerAt < 2500) return;
-    this.lastTriggerAt = now;
+    const bypassCooldown = force || method === 'test_button' || method === 'covert_lock_trigger';
+    if (!bypassCooldown && now - this.lastTriggerAt < 2500) return;
+    if (!bypassCooldown) {
+      this.lastTriggerAt = now;
+    }
 
     this.phraseMatched = true;
     this.lastTranscript = spokenText;
     this.decibelLevel = Math.max(this.decibelLevel, 78);
     this.recomputeThreatScore();
     this.emitUpdate();
-    this.onWakePhraseMatch({
+    return this.onWakePhraseMatch({
       wakePhrase: this.wakePhrase,
       transcript: spokenText,
       method,

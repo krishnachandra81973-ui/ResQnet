@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { dispatchForTier } from './ghostDispatch.js';
+import { dispatchForTier, isValidNtfyTopic, normalizeNtfyTopic } from './ghostDispatch.js';
 import { parseBleWitnessPayload } from './bleWitness.js';
 
 export const TIERS = Object.freeze({
@@ -24,9 +24,11 @@ export function createEscalationEngine(options = {}) {
     heartbeatIntervalMs: defaultHeartbeatMs,
     calmDowngradeMs: defaultCalmMs,
     publicBaseUrl: String(options.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, ''),
+    ntfyTopic: '',
     contacts: {
       circle1: [],
       circle2: [],
+      additional: [],
       securityWebhook: ''
     }
   };
@@ -37,6 +39,8 @@ export function createEscalationEngine(options = {}) {
   const sseClients = new Map();
   /** @type {Map<string, { heartbeatTimer: any, calmTimer: any }>} */
   const timers = new Map();
+  /** @type {Set<Promise<any>>} */
+  const pendingDispatches = new Set();
 
   // No runtime reload: replacing Map entries from a file while timers hold object
   // references caused stale-object races and lost in-flight state.
@@ -44,13 +48,35 @@ export function createEscalationEngine(options = {}) {
   function saveStore() {}
 
   function sessionConfig(session) {
-    return { ...config, contacts: session.contacts || { circle1: [], circle2: [], securityWebhook: '' } };
+    return {
+      ...config,
+      ntfyTopic: session.ntfyTopic ?? config.ntfyTopic,
+      contacts: session.contacts || { circle1: [], circle2: [], additional: [], securityWebhook: '' }
+    };
+  }
+
+  function trackDispatchPromise(maybePromise) {
+    if (maybePromise && typeof maybePromise.then === 'function') {
+      const tracked = Promise.resolve(maybePromise)
+        .catch(() => {})
+        .finally(() => pendingDispatches.delete(tracked));
+      pendingDispatches.add(tracked);
+    }
+  }
+
+  async function flushPendingDispatches() {
+    while (pendingDispatches.size > 0) {
+      await Promise.all([...pendingDispatches]);
+    }
   }
 
   function dispatch(session, tier, context = {}) {
     const created = dispatchForTier(session, sessionConfig(session), tier, context);
     if (created.length) {
-      try { onDispatch(created, session); } catch (error) { /* dispatch persistence must not break state transitions */ }
+      try {
+        const res = onDispatch(created, session);
+        trackDispatchPromise(res);
+      } catch (error) { /* dispatch persistence must not break state transitions */ }
     }
     return created;
   }
@@ -71,12 +97,24 @@ export function createEscalationEngine(options = {}) {
     if (patch.calmDowngradeMs != null && Number(patch.calmDowngradeMs) > 0) {
       config.calmDowngradeMs = Number(patch.calmDowngradeMs);
     }
+    if (patch.ntfyTopic !== undefined) {
+      const sanitizedTopic = normalizeNtfyTopic(patch.ntfyTopic);
+      if (sanitizedTopic && !isValidNtfyTopic(sanitizedTopic)) {
+        const err = new Error('Invalid ntfy.sh topic. Use 1-64 letters, numbers, underscores, or hyphens.');
+        err.statusCode = 400;
+        throw err;
+      }
+      config.ntfyTopic = sanitizedTopic;
+    }
     if (patch.contacts && typeof patch.contacts === 'object') {
       if (Array.isArray(patch.contacts.circle1)) {
         config.contacts.circle1 = patch.contacts.circle1;
       }
       if (Array.isArray(patch.contacts.circle2)) {
         config.contacts.circle2 = patch.contacts.circle2;
+      }
+      if (Array.isArray(patch.contacts.additional)) {
+        config.contacts.additional = patch.contacts.additional;
       }
       if (typeof patch.contacts.securityWebhook === 'string') {
         config.contacts.securityWebhook = patch.contacts.securityWebhook;
@@ -221,7 +259,8 @@ export function createEscalationEngine(options = {}) {
     token: customToken,
     location = null,
     contacts = null,
-    wakePhrase = null
+    wakePhrase = null,
+    ntfyTopic = undefined
   } = {}) {
     if (!VALID_SOURCES.has(source)) {
       const err = new Error(`Invalid source "${source}". Expected one of: wake_phrase, passive_fusion, ble_witness`);
@@ -231,7 +270,25 @@ export function createEscalationEngine(options = {}) {
 
     loadStore();
     if (wakePhrase) updateConfig({ wakePhrase });
-    const sessionContacts = contacts ? structuredClone(contacts) : structuredClone(config.contacts);
+    let sessionNtfyTopic = config.ntfyTopic || '';
+    if (ntfyTopic !== undefined && ntfyTopic !== null) {
+      const sanitizedTopic = normalizeNtfyTopic(ntfyTopic);
+      if (sanitizedTopic && !isValidNtfyTopic(sanitizedTopic)) {
+        const err = new Error('Invalid ntfy.sh topic. Use 1-64 letters, numbers, underscores, or hyphens.');
+        err.statusCode = 400;
+        throw err;
+      }
+      if (sanitizedTopic) {
+        sessionNtfyTopic = sanitizedTopic;
+      }
+    }
+    const rawContacts = contacts ? structuredClone(contacts) : structuredClone(config.contacts);
+    const sessionContacts = {
+      circle1: Array.isArray(rawContacts.circle1) ? rawContacts.circle1 : [],
+      circle2: Array.isArray(rawContacts.circle2) ? rawContacts.circle2 : [],
+      additional: Array.isArray(rawContacts.additional) ? rawContacts.additional : [],
+      securityWebhook: typeof rawContacts.securityWebhook === 'string' ? rawContacts.securityWebhook : ''
+    };
 
     const token = customToken || crypto.randomBytes(16).toString('hex');
     const now = Date.now();
@@ -240,6 +297,7 @@ export function createEscalationEngine(options = {}) {
     const session = {
       token,
       contacts: sessionContacts,
+      ntfyTopic: sessionNtfyTopic,
       tier: TIERS.TIER_1_SILENT_WATCH,
       source,
       initialLocation: normalizedLocation,
@@ -648,6 +706,8 @@ export function createEscalationEngine(options = {}) {
     getSessionLogs,
     getSessionSnapshot,
     listSessions,
+    flushPendingDispatches,
+    awaitPendingDispatches: flushPendingDispatches,
     shutdown
   };
 }
