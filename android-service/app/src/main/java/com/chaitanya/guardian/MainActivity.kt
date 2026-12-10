@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -24,10 +25,10 @@ import androidx.core.content.ContextCompat
  * MainActivity
  *
  * WebView wrapper for ResQnet that:
- * 1. Requests runtime RECORD_AUDIO, ACCESS_FINE_LOCATION (and POST_NOTIFICATIONS on API 33+) permissions.
+ * 1. Requests runtime RECORD_AUDIO, ACCESS_FINE_LOCATION, SEND_SMS (and POST_NOTIFICATIONS on API 33+) permissions.
  * 2. Starts ResQnetWakeService as a ForegroundService so offline wake-phrase listening
  *    continues even when the screen is off/locked.
- * 3. Loads the ResQnet web app in a configured WebView.
+ * 3. Loads the ResQnet web app in a configured WebView and mirrors config + auth cookies.
  */
 class MainActivity : Activity() {
 
@@ -44,6 +45,7 @@ class MainActivity : Activity() {
         webView = WebView(this)
         setContentView(webView)
         configureWebView()
+        mirrorServiceEnabledFlag(true)
 
         if (hasCorePermissions()) {
             requestBatteryOptimizationExemption()
@@ -59,6 +61,10 @@ class MainActivity : Activity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView() {
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -66,7 +72,12 @@ class MainActivity : Activity() {
             setGeolocationEnabled(true)
         }
         webView.addJavascriptInterface(ResQnetBridge(), "ResQnetBridge")
-        webView.webViewClient = WebViewClient()
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                syncAuthCookiesFromWebView()
+            }
+        }
         webView.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest?) {
                 request?.grant(request.resources)
@@ -78,6 +89,45 @@ class MainActivity : Activity() {
             ) {
                 callback?.invoke(origin, true, false)
             }
+        }
+    }
+
+    private fun getServerBaseUrl(): String {
+        val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+        return (prefs.getString(ResQnetWakeService.KEY_SERVER_URL, DEFAULT_WEB_URL) ?: DEFAULT_WEB_URL)
+            .trimEnd('/')
+    }
+
+    private fun syncAuthCookiesFromWebView() {
+        try {
+            val baseUrl = getServerBaseUrl()
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.flush()
+            val rootCookie = cookieManager.getCookie(baseUrl)?.trim() ?: ""
+            val authCookie = cookieManager.getCookie("$baseUrl/api/auth")?.trim() ?: ""
+
+            val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit().apply {
+                putString(ResQnetWakeService.KEY_AUTH_COOKIE, rootCookie)
+                putString(ResQnetWakeService.KEY_REFRESH_COOKIE, authCookie)
+                apply()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun mirrorServiceEnabledFlag(enabled: Boolean) {
+        try {
+            getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(ResQnetWakeService.KEY_SERVICE_ENABLED, enabled)
+                .apply()
+            createDeviceProtectedStorageContext()
+                .getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(ResQnetWakeService.KEY_SERVICE_ENABLED, enabled)
+                .apply()
+        } catch (_: Exception) {
         }
     }
 
@@ -117,27 +167,64 @@ class MainActivity : Activity() {
     inner class ResQnetBridge {
         @JavascriptInterface
         fun saveConfig(wakePhrase: String?, circle1Phone: String?, circle2Phone: String?) {
-            val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit().apply {
-                if (!wakePhrase.isNullOrBlank()) {
-                    putString(ResQnetWakeService.KEY_WAKE_PHRASE, wakePhrase.trim())
-                }
-                putString(ResQnetWakeService.KEY_CIRCLE1_PHONE, circle1Phone?.trim() ?: "")
-                putString(ResQnetWakeService.KEY_CIRCLE2_PHONE, circle2Phone?.trim() ?: "")
-                apply()
-            }
-            if (hasCorePermissions()) {
-                startWakeService()
-            }
+            saveConfigInternal(wakePhrase, circle1Phone, circle2Phone, null)
+        }
+
+        @JavascriptInterface
+        fun saveConfigWithNtfy(
+            wakePhrase: String?,
+            circle1Phone: String?,
+            circle2Phone: String?,
+            ntfyTopic: String?
+        ) {
+            saveConfigInternal(wakePhrase, circle1Phone, circle2Phone, ntfyTopic)
+        }
+
+        @JavascriptInterface
+        fun syncAuthCookies() {
+            syncAuthCookiesFromWebView()
         }
 
         @JavascriptInterface
         fun triggerSosNow(payloadJson: String?) {
+            syncAuthCookiesFromWebView()
             if (!hasCorePermissions()) return
-            val intent = Intent(this@MainActivity, ResQnetWakeService::class.java).apply {
-                action = ResQnetWakeService.ACTION_TRIGGER_SOS
+            try {
+                val intent = Intent(this@MainActivity, ResQnetWakeService::class.java).apply {
+                    action = ResQnetWakeService.ACTION_TRIGGER_SOS
+                    if (!payloadJson.isNullOrBlank()) {
+                        putExtra(ResQnetWakeService.EXTRA_PAYLOAD_JSON, payloadJson)
+                    }
+                }
+                ContextCompat.startForegroundService(this@MainActivity, intent)
+            } catch (_: Exception) {
             }
-            ContextCompat.startForegroundService(this@MainActivity, intent)
+        }
+    }
+
+    private fun saveConfigInternal(
+        wakePhrase: String?,
+        circle1Phone: String?,
+        circle2Phone: String?,
+        ntfyTopic: String?
+    ) {
+        val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            if (!wakePhrase.isNullOrBlank()) {
+                putString(ResQnetWakeService.KEY_WAKE_PHRASE, wakePhrase.trim())
+            }
+            putString(ResQnetWakeService.KEY_CIRCLE1_PHONE, circle1Phone?.trim() ?: "")
+            putString(ResQnetWakeService.KEY_CIRCLE2_PHONE, circle2Phone?.trim() ?: "")
+            if (ntfyTopic != null) {
+                putString(ResQnetWakeService.KEY_NTFY_TOPIC, ntfyTopic.trim())
+            }
+            putBoolean(ResQnetWakeService.KEY_SERVICE_ENABLED, true)
+            apply()
+        }
+        mirrorServiceEnabledFlag(true)
+        syncAuthCookiesFromWebView()
+        if (hasCorePermissions()) {
+            startWakeService()
         }
     }
 
@@ -147,6 +234,11 @@ class MainActivity : Activity() {
         if (hasCorePermissions()) {
             startWakeService()
         }
+    }
+
+    override fun onPause() {
+        syncAuthCookiesFromWebView()
+        super.onPause()
     }
 
     override fun onRequestPermissionsResult(

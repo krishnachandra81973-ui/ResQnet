@@ -8,3 +8,6 @@ chaitanya-all-code.zip
 chaitanya-source.zip
 android-service/app/build/
 android-service/.gradle/
+android-service/local.properties
+android-service/app/src/main/assets/model-en-us/
+

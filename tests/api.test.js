@@ -629,21 +629,113 @@ describe('ResQnet Backend API Lifecycle', () => {
     }
   });
 
-  it('R5: static source check confirms automated voice call symbols are removed from server & android-service', async () => {
+  it('R2/R5: static source check confirms phone calls and automated voice call symbols are removed from SOS flows across server, frontend & android-service', async () => {
     const ghostSrc = await fs.readFile(path.join(ROOT_DIR, 'server/ghostDispatch.js'), 'utf8');
-    for (const forbidden of ['voice_call', 'Calls.json', 'sendTwilioVoiceCall', 'DEFAULT_VOICE_TWIML']) {
+    for (const forbidden of [
+      'voice_call',
+      'Calls.json',
+      'sendTwilioVoiceCall',
+      'DEFAULT_VOICE_TWIML',
+      'CALL_PHONE',
+      'ACTION_CALL',
+      'ACTION_DIAL',
+      'tel:'
+    ]) {
       assert.ok(!ghostSrc.includes(forbidden), `server/ghostDispatch.js must not contain "${forbidden}"`);
+    }
+
+    for (const serverRel of ['server/index.js', 'server/escalationEngine.js']) {
+      const serverSrc = await fs.readFile(path.join(ROOT_DIR, serverRel), 'utf8');
+      for (const forbidden of ['voice_call', 'Calls.json', 'CALL_PHONE', 'ACTION_CALL', 'ACTION_DIAL', 'tel:']) {
+        assert.ok(!serverSrc.includes(forbidden), `${serverRel} must not contain "${forbidden}"`);
+      }
+    }
+
+    const appJsSrc = await fs.readFile(path.join(ROOT_DIR, 'public/js/app.js'), 'utf8');
+    for (const forbidden of [
+      'CALL_PHONE',
+      'ACTION_CALL',
+      'ACTION_DIAL',
+      'tel:',
+      'voice_call',
+      'Calls.json',
+      'placeEmergencyVoiceCall',
+      'makeCall'
+    ]) {
+      assert.ok(!appJsSrc.includes(forbidden), `public/js/app.js must not contain "${forbidden}"`);
     }
 
     const androidFiles = [
       'android-service/app/src/main/AndroidManifest.xml',
       'android-service/app/src/main/java/com/chaitanya/guardian/MainActivity.kt',
-      'android-service/app/src/main/java/com/chaitanya/guardian/ChaitanyaWakeService.kt'
+      'android-service/app/src/main/java/com/chaitanya/guardian/ChaitanyaWakeService.kt',
+      'android-service/app/src/main/java/com/chaitanya/guardian/BootReceiver.kt'
     ];
     for (const rel of androidFiles) {
       const content = await fs.readFile(path.join(ROOT_DIR, rel), 'utf8');
-      assert.ok(!content.includes('CALL_PHONE'), `${rel} must not contain CALL_PHONE`);
-      assert.ok(!content.includes('placeEmergencyVoiceCall'), `${rel} must not contain placeEmergencyVoiceCall`);
+      for (const forbidden of ['CALL_PHONE', 'ACTION_CALL', 'ACTION_DIAL', 'tel:', 'voice_call', 'Calls.json', 'placeEmergencyVoiceCall']) {
+        assert.ok(!content.includes(forbidden), `${rel} must not contain ${forbidden}`);
+      }
+    }
+  });
+
+  it('R3: static source check confirms Android background wake detection (BootReceiver, ResQnetWakeService, MainActivity, AndroidManifest)', async () => {
+    const manifestSrc = await fs.readFile(path.join(ROOT_DIR, 'android-service/app/src/main/AndroidManifest.xml'), 'utf8');
+    for (const required of [
+      'ResQnetWakeService',
+      'android:stopWithTask="false"',
+      'android:foregroundServiceType="microphone"',
+      'BOOT_COMPLETED',
+      'LOCKED_BOOT_COMPLETED',
+      'USER_UNLOCKED',
+      'MY_PACKAGE_REPLACED',
+      'FOREGROUND_SERVICE_MICROPHONE',
+      'WAKE_LOCK',
+      'RECEIVE_BOOT_COMPLETED'
+    ]) {
+      assert.ok(manifestSrc.includes(required), `AndroidManifest.xml must declare "${required}"`);
+    }
+
+    const bootSrc = await fs.readFile(path.join(ROOT_DIR, 'android-service/app/src/main/java/com/chaitanya/guardian/BootReceiver.kt'), 'utf8');
+    for (const required of [
+      'ResQnetWakeService',
+      'ACTION_BOOT_COMPLETED',
+      'ACTION_USER_UNLOCKED',
+      'ACTION_MY_PACKAGE_REPLACED',
+      'KEY_SERVICE_ENABLED',
+      'ForegroundServiceStartNotAllowedException',
+      'NotificationCompat'
+    ]) {
+      assert.ok(bootSrc.includes(required), `BootReceiver.kt must include "${required}"`);
+    }
+
+    const serviceSrc = await fs.readFile(path.join(ROOT_DIR, 'android-service/app/src/main/java/com/chaitanya/guardian/ChaitanyaWakeService.kt'), 'utf8');
+    for (const required of [
+      'class ResQnetWakeService',
+      'PARTIAL_WAKE_LOCK',
+      'FOREGROUND_SERVICE_TYPE_MICROPHONE',
+      'onTaskRemoved',
+      'KEY_SERVICE_ENABLED',
+      'postArmToServer',
+      '/api/auth/refresh',
+      '/api/arm',
+      'sendDirectSimSms'
+    ]) {
+      assert.ok(serviceSrc.includes(required), `ChaitanyaWakeService.kt must include "${required}"`);
+    }
+    const onTaskMatch = serviceSrc.match(/override fun onTaskRemoved[\s\S]*?override fun onDestroy/);
+    assert.ok(onTaskMatch && onTaskMatch[0].includes('KEY_SERVICE_ENABLED'), 'ChaitanyaWakeService.kt onTaskRemoved must check KEY_SERVICE_ENABLED');
+
+    const mainSrc = await fs.readFile(path.join(ROOT_DIR, 'android-service/app/src/main/java/com/chaitanya/guardian/MainActivity.kt'), 'utf8');
+    for (const required of [
+      'ResQnetWakeService',
+      'ResQnetBridge',
+      'saveConfig',
+      'triggerSosNow',
+      'syncAuthCookies',
+      '/api/auth'
+    ]) {
+      assert.ok(mainSrc.includes(required), `MainActivity.kt must include "${required}"`);
     }
   });
 

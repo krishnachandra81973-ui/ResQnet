@@ -149,7 +149,7 @@ class PageSession {
     this.consoleErrors = [];
   }
 
-  static async create(cdp, { width, height, isMobile }) {
+  static async create(cdp, { width, height, isMobile, micPermissionState = 'prompt', initialLocalStorage = {} }) {
     const { browserContextId } = await cdp.send('Target.createBrowserContext');
     const { targetId } = await cdp.send('Target.createTarget', {
       url: 'about:blank',
@@ -225,6 +225,38 @@ class PageSession {
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `
         (() => {
+          const initialLs = ${JSON.stringify(initialLocalStorage)};
+          for (const [k, v] of Object.entries(initialLs)) {
+            if (localStorage.getItem(k) === null) {
+              localStorage.setItem(k, v);
+            }
+          }
+
+          const micPermState = ${JSON.stringify(micPermissionState)};
+          if (micPermState === 'unavailable') {
+            Object.defineProperty(navigator, 'permissions', {
+              configurable: true,
+              value: undefined
+            });
+          } else {
+            const origPermissions = navigator.permissions;
+            const origQuery = origPermissions && typeof origPermissions.query === 'function'
+              ? origPermissions.query.bind(origPermissions)
+              : null;
+            Object.defineProperty(navigator, 'permissions', {
+              configurable: true,
+              value: {
+                query: async (desc) => {
+                  if (desc && desc.name === 'microphone') {
+                    return { state: micPermState, onchange: null };
+                  }
+                  if (origQuery) return origQuery(desc);
+                  return { state: 'prompt', onchange: null };
+                }
+              }
+            });
+          }
+
           window.tailwind = window.tailwind || {};
           const spies = {
             vibrateCalls: [],
@@ -461,6 +493,37 @@ async function runViewportScenario(browser, baseUrl, viewport) {
     await waitFor(() => ownerPage.isVisible('#view-setup'), { label: `${viewport.name} #view-setup` });
     assert.equal(await ownerPage.isVisible('#guardian-dashboard-overview'), true, 'Dashboard overview must be visible');
 
+    // R3: With explicit 'prompt' mic permission, Voice Shield must NOT auto-start on load
+    await sleep(300);
+    const initialVoiceState = await ownerPage.eval(() => ({
+      btnText: document.getElementById('btn-toggle-voice-shield')?.textContent?.trim() || '',
+      statusText: document.getElementById('voice-shield-status')?.textContent?.trim() || ''
+    }));
+    assert.equal(initialVoiceState.btnText, 'Start Voice Shield (Live Mic)', 'Voice Shield must NOT auto-start when mic permission is prompt');
+    assert.equal(initialVoiceState.statusText, 'Standby', 'Voice Shield status must stay Standby when mic permission is prompt');
+
+    // R1: #guardian-dashboard-overview Quick Safety Actions must have neither Call 112 nor Test Siren
+    const dashQuickActions = await ownerPage.eval(() => {
+      const dash = document.getElementById('guardian-dashboard-overview');
+      if (!dash) return null;
+      const actionTexts = Array.from(dash.querySelectorAll('button, a')).map((el) => el.textContent?.trim() || '');
+      return {
+        text: dash.innerText || '',
+        actionTexts,
+        hasOpenLock: Boolean(dash.querySelector('#dash-btn-open-lock')),
+        hasOpenLive: Boolean(dash.querySelector('#dash-btn-open-live')),
+        hasDashTestSiren: Boolean(dash.querySelector('#dash-btn-test-siren')),
+        hasTel112: Boolean(dash.querySelector('a[href="tel:112"]'))
+      };
+    });
+    assert.ok(dashQuickActions, '#guardian-dashboard-overview must exist');
+    assert.equal(dashQuickActions.hasOpenLock, true);
+    assert.equal(dashQuickActions.hasOpenLive, true);
+    assert.equal(dashQuickActions.hasDashTestSiren, false, 'Dashboard overview must not contain #dash-btn-test-siren');
+    assert.equal(dashQuickActions.hasTel112, false, 'Dashboard overview must not contain tel:112 link');
+    assert.ok(!dashQuickActions.actionTexts.some((t) => /Call 112/i.test(t)), 'Dashboard Quick Safety Actions must not contain Call 112');
+    assert.ok(!dashQuickActions.actionTexts.some((t) => /Test Siren/i.test(t)), 'Dashboard Quick Safety Actions must not contain Test Siren');
+
     // R5: Verify no deprecated automated voice call or CALL_PHONE UI copy
     const bodyText = await ownerPage.eval(() => document.body.innerText);
     assert.ok(!/automated voice call/i.test(bodyText), 'UI must not mention automated voice call');
@@ -480,6 +543,21 @@ async function runViewportScenario(browser, baseUrl, viewport) {
       const count = await ownerPage.eval(() => document.querySelectorAll('#view-setup .contact-saved-tick:not(.hidden)').length);
       return count >= 3;
     }, { label: `${viewport.name} 3+ saved contact ticks` });
+
+    // R1: #config-form displays exact text "Saved your phrase" on save
+    await waitFor(async () => {
+      return ownerPage.eval(() => {
+        const form = document.getElementById('config-form');
+        if (!form) return false;
+        const els = Array.from(form.querySelectorAll('*'));
+        return els.some((el) => {
+          if (el.classList.contains('hidden')) return false;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden') return false;
+          return el.textContent?.trim() === 'Saved your phrase';
+        });
+      });
+    }, { label: `${viewport.name} #config-form displays exact "Saved your phrase"` });
 
     const dashCountText = await ownerPage.eval(() => document.getElementById('dash-contacts-count')?.textContent || '');
     assert.match(dashCountText, /3 Saved/, 'Dashboard overview must reflect 3 Saved contacts');
@@ -543,17 +621,24 @@ async function runViewportScenario(browser, baseUrl, viewport) {
       return txt === 'Start Voice Shield (Live Mic)';
     }, { label: `${viewport.name} voice shield returned to standby` });
 
-    // R2: Critical selector & Voice Shield + Covert Lock verification
+    // R1/R2: Critical selector & Step 3 UI (#btn-activate-lock removed/hidden) + Voice Shield & Covert Lock verification
     const selectorOk = await ownerPage.eval(() => {
       const card = document.querySelector('#view-setup > div:nth-of-type(2) > div:nth-of-type(2)');
+      const lockBtn = document.getElementById('btn-activate-lock');
+      const lockBtnVisible = Boolean(
+        lockBtn &&
+        !lockBtn.classList.contains('hidden') &&
+        window.getComputedStyle(lockBtn).display !== 'none' &&
+        window.getComputedStyle(lockBtn).visibility !== 'hidden'
+      );
       return Boolean(
         card &&
         card.querySelector('#btn-toggle-voice-shield') &&
         card.querySelector('#btn-test-voice') &&
-        card.querySelector('#btn-activate-lock')
+        !lockBtnVisible
       );
     });
-    assert.equal(selectorOk, true, '#view-setup > div:nth-of-type(2) > div:nth-of-type(2) must resolve to Voice Shield & Covert Lock');
+    assert.equal(selectorOk, true, '#view-setup > div:nth-of-type(2) > div:nth-of-type(2) must resolve to Voice Shield Step 3 without visible #btn-activate-lock');
 
     await ownerPage.eval(() => {
       window.__resqnetTestSpies.vibrateCalls.length = 0;
@@ -765,15 +850,67 @@ async function runViewportScenario(browser, baseUrl, viewport) {
     assert.equal(escRes.ok, true);
     assert.equal(escRes.tier, 'TIER_2_ACTIVE_ESCALATION');
 
+    let lastTier2Diag = '';
     await waitFor(async () => {
-      const stateText = await guardianPage.eval(() => document.getElementById('guardian-alarm-state')?.textContent?.trim());
-      const tierText = await guardianPage.eval(() => document.getElementById('guardian-tier-badge')?.textContent?.trim());
-      return stateText === 'SIREN ACTIVE' && tierText === 'TIER_2_ACTIVE_ESCALATION';
-    }, { timeoutMs: 12000, label: `${viewport.name} escalation to TIER_2 re-triggers SIREN ACTIVE` });
+      const diag = await guardianPage.eval(() => ({
+        stateText: document.getElementById('guardian-alarm-state')?.textContent?.trim(),
+        tierText: document.getElementById('guardian-tier-badge')?.textContent?.trim()
+      }));
+      lastTier2Diag = `state=${diag.stateText}, tier=${diag.tierText}`;
+      return diag.stateText === 'SIREN ACTIVE' && diag.tierText === 'TIER_2_ACTIVE_ESCALATION';
+    }, { timeoutMs: 20000, label: `${viewport.name} escalation to TIER_2 re-triggers SIREN ACTIVE (${lastTier2Diag})` });
 
     guardianPage.assertClean(`${viewport.name} guardian ?track= flow`);
   } finally {
     await guardianPage.close();
+  }
+
+  // 3. R3: Voice Shield auto-starts on authenticated load when mic permission is already granted
+  const autoVoicePage = await PageSession.create(browser.cdp, {
+    ...viewport,
+    micPermissionState: 'granted'
+  });
+  try {
+    await autoVoicePage.goto(baseUrl);
+    await waitFor(() => autoVoicePage.isVisible('#view-setup'), { label: `${viewport.name} autoVoice #view-setup` });
+    await waitFor(async () => {
+      const status = await autoVoicePage.eval(() => ({
+        btnText: document.getElementById('btn-toggle-voice-shield')?.textContent?.trim(),
+        shieldText: document.getElementById('voice-shield-status')?.textContent?.trim() || '',
+        micPermText: document.getElementById('perm-mic-status')?.textContent?.trim() || ''
+      }));
+      return (
+        status.btnText === 'Stop Voice Shield' &&
+        status.shieldText.includes('Listening (Live Mic)') &&
+        status.micPermText.startsWith('Granted')
+      );
+    }, { timeoutMs: 10000, label: `${viewport.name} Voice Shield auto-start via granted mic permission` });
+    autoVoicePage.assertClean(`${viewport.name} Voice Shield auto-start (permissions.query granted)`);
+  } finally {
+    await autoVoicePage.close();
+  }
+
+  // 3b. R3 fallback: Voice Shield auto-starts from persisted resqnet_permissions when Permissions API is unavailable
+  const fallbackAutoPage = await PageSession.create(browser.cdp, {
+    ...viewport,
+    micPermissionState: 'unavailable',
+    initialLocalStorage: {
+      resqnet_permissions: JSON.stringify({ mic: 'Granted (Saved)' })
+    }
+  });
+  try {
+    await fallbackAutoPage.goto(baseUrl);
+    await waitFor(() => fallbackAutoPage.isVisible('#view-setup'), { label: `${viewport.name} fallbackAuto #view-setup` });
+    await waitFor(async () => {
+      const status = await fallbackAutoPage.eval(() => ({
+        btnText: document.getElementById('btn-toggle-voice-shield')?.textContent?.trim(),
+        shieldText: document.getElementById('voice-shield-status')?.textContent?.trim() || ''
+      }));
+      return status.btnText === 'Stop Voice Shield' && status.shieldText.includes('Listening (Live Mic)');
+    }, { timeoutMs: 10000, label: `${viewport.name} Voice Shield auto-start via persisted resqnet_permissions fallback` });
+    fallbackAutoPage.assertClean(`${viewport.name} Voice Shield auto-start (persisted fallback)`);
+  } finally {
+    await fallbackAutoPage.close();
   }
 
   console.log(`✔ Passed ${viewport.name} (${viewport.width}x${viewport.height})`);

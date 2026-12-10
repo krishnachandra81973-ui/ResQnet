@@ -14,7 +14,9 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.telephony.SmsManager
@@ -33,6 +35,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
@@ -52,8 +55,9 @@ import java.util.concurrent.atomic.AtomicLong
  * - Uses silent offline Vosk (AudioRecord in RAM) — zero mic start/stop beeps, zero audio saved/uploaded.
  * - Holds a PARTIAL_WAKE_LOCK so listening continues even when the screen is OFF/locked.
  * - On matching the user's saved Wake-Phrase, immediately stops Vosk listening, silently fetches GPS
- *   via FusedLocationProviderClient, sends direct SIM SMS via SmsManager, fires HTTPS POST /api/arm,
+ *   via FusedLocationProviderClient, sends direct SIM SMS via SmsManager, fires authenticated HTTPS POST /api/arm,
  *   and calls stopSelf() so the microphone does not stay active after triggering.
+ * - On WebView ACTION_TRIGGER_SOS, sends direct SIM SMS only (avoiding duplicate /api/arm).
  */
 class ResQnetWakeService : Service(), RecognitionListener {
 
@@ -64,25 +68,38 @@ class ResQnetWakeService : Service(), RecognitionListener {
         const val KEY_SERVICE_ENABLED = "service_enabled"
         const val KEY_CIRCLE1_PHONE = "circle1_phone"
         const val KEY_CIRCLE2_PHONE = "circle2_phone"
+        const val KEY_NTFY_TOPIC = "ntfy_topic"
+        const val KEY_AUTH_COOKIE = "auth_cookie"
+        const val KEY_REFRESH_COOKIE = "refresh_cookie"
         const val DEFAULT_WAKE_PHRASE = "check the blue notebook"
         const val DEFAULT_SERVER_URL = "https://resqnet-safety.vercel.app/"
         const val ACTION_TRIGGER_SOS = "com.chaitanya.guardian.ACTION_TRIGGER_SOS"
+        const val EXTRA_PAYLOAD_JSON = "payload_json"
+        const val CHANNEL_ID = "resqnet_system_health"
 
-        private const val CHANNEL_ID = "resqnet_system_health"
         private const val NOTIFICATION_ID = 1042
         private const val SAMPLE_RATE = 16000.0f
         private const val ARM_COOLDOWN_MS = 15_000L
+        private const val VOSK_RESTART_DELAY_MS = 500L
         private const val WAKE_LOCK_TAG = "ResQnet::LockedScreenAudioLock"
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     private var wakeLock: PowerManager.WakeLock? = null
 
     private var voskModel: Model? = null
     private var speechService: SpeechService? = null
     private val isListening = AtomicBoolean(false)
+    private val isUnpacking = AtomicBoolean(false)
     private val lastArmTimestamp = AtomicLong(0L)
+
+    private val voskRestartRunnable = Runnable {
+        if (isListening.get()) {
+            voskModel?.let { startVoskRecognition(it) }
+        }
+    }
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -96,7 +113,7 @@ class ResQnetWakeService : Service(), RecognitionListener {
         super.onCreate()
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         createSilentNotificationChannel()
-        acquirePartialWakeLock()
+        ensurePartialWakeLock()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -116,15 +133,21 @@ class ResQnetWakeService : Service(), RecognitionListener {
             return START_NOT_STICKY
         }
 
+        ensurePartialWakeLock()
+
         if (!hasRequiredPermissions()) {
             stopSelf()
             return START_NOT_STICKY
         }
 
-        initOfflineVoskInRam()
         if (intent?.action == ACTION_TRIGGER_SOS) {
-            triggerCovertArmWithoutWakingScreen()
+            val wasAlreadyListening = isListening.get() || isUnpacking.get()
+            val payloadJson = intent.getStringExtra(EXTRA_PAYLOAD_JSON)
+            handleWebViewSosTrigger(payloadJson, stopAfter = !wasAlreadyListening)
+            return if (wasAlreadyListening) START_STICKY else START_NOT_STICKY
         }
+
+        initOfflineVoskInRam()
         return START_STICKY
     }
 
@@ -132,8 +155,8 @@ class ResQnetWakeService : Service(), RecognitionListener {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        // Restart service if user swipes app out of Recents (unless already triggered)
-        if (isListening.get()) {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_SERVICE_ENABLED, true)) {
             val restartIntent = Intent(applicationContext, ResQnetWakeService::class.java)
             val pendingIntent = PendingIntent.getForegroundService(
                 applicationContext,
@@ -142,16 +165,41 @@ class ResQnetWakeService : Service(), RecognitionListener {
                 PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
             )
             val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            alarmManager.set(
-                AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                SystemClock.elapsedRealtime() + 800L,
-                pendingIntent
-            )
+            val triggerAt = SystemClock.elapsedRealtime() + 800L
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setExactAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                } else {
+                    alarmManager.set(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent
+                    )
+                }
+            } catch (_: SecurityException) {
+                alarmManager.set(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pendingIntent
+                )
+            }
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        mainHandler.removeCallbacksAndMessages(null)
+        isUnpacking.set(false)
         stopVoskListening()
         releasePartialWakeLock()
         serviceScope.cancel()
@@ -169,14 +217,17 @@ class ResQnetWakeService : Service(), RecognitionListener {
         return audioGranted && locationGranted
     }
 
-    private fun acquirePartialWakeLock() {
+    private fun ensurePartialWakeLock() {
+        if (wakeLock?.isHeld == true) return
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = powerManager.newWakeLock(
+        wakeLock = (wakeLock ?: powerManager.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
             WAKE_LOCK_TAG
-        ).apply {
+        )).apply {
             setReferenceCounted(false)
-            acquire()
+            if (!isHeld) {
+                acquire()
+            }
         }
     }
 
@@ -223,38 +274,50 @@ class ResQnetWakeService : Service(), RecognitionListener {
      * Zero audio is ever saved to disk or uploaded, and there are zero start/stop beeps.
      */
     private fun initOfflineVoskInRam() {
-        if (isListening.get()) return
+        if (isListening.get() || !isUnpacking.compareAndSet(false, true)) return
 
-        StorageService.unpack(
-            this,
-            "model-en-us",
-            "model",
-            { model ->
-                voskModel = model
-                startVoskRecognition(model)
-            },
-            { _ ->
-                // Retry once after 2 seconds if storage unpack had a transient issue
-                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                    if (!isListening.get()) {
-                        try {
-                            StorageService.unpack(
-                                this,
-                                "model-en-us",
-                                "model",
-                                { m ->
-                                    voskModel = m
-                                    startVoskRecognition(m)
-                                },
-                                { _ -> stopSelf() }
-                            )
-                        } catch (_: Exception) {
-                            stopSelf()
+        try {
+            StorageService.unpack(
+                this,
+                "model-en-us",
+                "model",
+                { model ->
+                    isUnpacking.set(false)
+                    voskModel = model
+                    startVoskRecognition(model)
+                },
+                { _ ->
+                    // Retry once after 2 seconds if storage unpack had a transient issue
+                    mainHandler.postDelayed({
+                        if (!isListening.get()) {
+                            try {
+                                StorageService.unpack(
+                                    this,
+                                    "model-en-us",
+                                    "model",
+                                    { m ->
+                                        isUnpacking.set(false)
+                                        voskModel = m
+                                        startVoskRecognition(m)
+                                    },
+                                    { _ ->
+                                        isUnpacking.set(false)
+                                        stopSelf()
+                                    }
+                                )
+                            } catch (_: Exception) {
+                                isUnpacking.set(false)
+                                stopSelf()
+                            }
+                        } else {
+                            isUnpacking.set(false)
                         }
-                    }
-                }, 2000L)
-            }
-        )
+                    }, 2000L)
+                }
+            )
+        } catch (_: Exception) {
+            isUnpacking.set(false)
+        }
     }
 
     private fun startVoskRecognition(model: Model) {
@@ -268,18 +331,27 @@ class ResQnetWakeService : Service(), RecognitionListener {
             isListening.set(true)
         } catch (_: IOException) {
             isListening.set(false)
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            mainHandler.postDelayed({
                 voskModel?.let { startVoskRecognition(it) }
             }, 1500L)
+        } catch (_: Exception) {
+            isListening.set(false)
         }
     }
 
     private fun stopVoskListening() {
         isListening.set(false)
-        speechService?.stop()
-        speechService?.shutdown()
+        mainHandler.removeCallbacks(voskRestartRunnable)
+        try {
+            speechService?.stop()
+            speechService?.shutdown()
+        } catch (_: Exception) {
+        }
         speechService = null
-        voskModel?.close()
+        try {
+            voskModel?.close()
+        } catch (_: Exception) {
+        }
         voskModel = null
     }
 
@@ -297,14 +369,23 @@ class ResQnetWakeService : Service(), RecognitionListener {
 
     override fun onError(exception: Exception?) {
         if (isListening.get()) {
-            voskModel?.let { startVoskRecognition(it) }
+            mainHandler.removeCallbacks(voskRestartRunnable)
+            mainHandler.postDelayed(voskRestartRunnable, VOSK_RESTART_DELAY_MS)
         }
     }
 
     override fun onTimeout() {
         if (isListening.get()) {
-            voskModel?.let { startVoskRecognition(it) }
+            mainHandler.removeCallbacks(voskRestartRunnable)
+            mainHandler.postDelayed(voskRestartRunnable, VOSK_RESTART_DELAY_MS)
         }
+    }
+
+    private fun normalizePhrase(raw: String): String {
+        return raw.lowercase(Locale.ROOT)
+            .replace(Regex("[^a-z0-9\\s]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 
     private fun checkWakePhraseMatch(rawJson: String?) {
@@ -312,17 +393,21 @@ class ResQnetWakeService : Service(), RecognitionListener {
 
         val transcript = try {
             val obj = JSONObject(rawJson)
-            (obj.optString("partial", "").ifBlank { obj.optString("text", "") })
-                .lowercase(Locale.ROOT)
-                .trim()
+            obj.optString("partial", "").ifBlank { obj.optString("text", "") }
         } catch (_: Exception) {
             return
         }
 
-        if (transcript.isBlank()) return
+        val normTranscript = normalizePhrase(transcript)
+        val normTarget = normalizePhrase(getSavedWakePhrase())
+        if (normTranscript.isBlank() || normTarget.isBlank()) return
 
-        val savedPhrase = getSavedWakePhrase()
-        if (savedPhrase.isNotBlank() && transcript.contains(savedPhrase)) {
+        val targetWords = normTarget.split(" ").filter { it.isNotBlank() }
+        val hitCount = targetWords.count { normTranscript.contains(it) }
+        val matched = normTranscript.contains(normTarget) ||
+            (targetWords.size >= 2 && hitCount.toDouble() / targetWords.size >= 0.6)
+
+        if (matched) {
             val now = System.currentTimeMillis()
             val prev = lastArmTimestamp.get()
             if (now - prev >= ARM_COOLDOWN_MS && lastArmTimestamp.compareAndSet(prev, now)) {
@@ -345,34 +430,124 @@ class ResQnetWakeService : Service(), RecognitionListener {
             .trimEnd('/')
     }
 
-    @SuppressLint("MissingPermission")
+    private fun handleWebViewSosTrigger(payloadJson: String?, stopAfter: Boolean) {
+        val overrideContacts = parseContactsFromPayload(payloadJson)
+        val parsedLocation = parseLocationFromPayload(payloadJson)
+
+        if (parsedLocation != null) {
+            sendDirectSimSms(parsedLocation, overrideContacts)
+            if (stopAfter) {
+                stopSelf()
+            }
+            return
+        }
+
+        fetchCurrentLocation { location ->
+            sendDirectSimSms(location, overrideContacts)
+            if (stopAfter) {
+                stopSelf()
+            }
+        }
+    }
+
+    private fun parseLocationFromPayload(payloadJson: String?): Location? {
+        if (payloadJson.isNullOrBlank()) return null
+        return try {
+            val obj = JSONObject(payloadJson)
+            val locObj = obj.optJSONObject("location") ?: return null
+            if (!locObj.has("lat") || !locObj.has("lng")) return null
+            val lat = locObj.optDouble("lat", Double.NaN)
+            val lng = locObj.optDouble("lng", Double.NaN)
+            val acc = locObj.optDouble("accuracy", 50.0)
+            if (lat.isNaN() || lng.isNaN() || (lat == 0.0 && lng == 0.0 && acc >= 9999.0)) {
+                null
+            } else {
+                Location("webview").apply {
+                    latitude = lat
+                    longitude = lng
+                    accuracy = acc.toFloat()
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseContactsFromPayload(payloadJson: String?): List<String> {
+        if (payloadJson.isNullOrBlank()) return emptyList()
+        return try {
+            val obj = JSONObject(payloadJson)
+            val contactsObj = obj.optJSONObject("contacts") ?: return emptyList()
+            val phones = mutableListOf<String>()
+            for (key in listOf("circle1", "circle2", "additional")) {
+                val arr = contactsObj.optJSONArray(key) ?: continue
+                for (i in 0 until arr.length()) {
+                    val item = arr.opt(i)
+                    val rawPhone = when (item) {
+                        is JSONObject -> item.optString("phone", "")
+                        is String -> item
+                        else -> ""
+                    }
+                    val normalized = normalizePhoneForSms(rawPhone)
+                    if (normalized.isNotBlank()) {
+                        phones.add(normalized)
+                    }
+                }
+            }
+            phones.distinct()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private fun triggerCovertArmWithoutWakingScreen() {
+        fetchCurrentLocation { location ->
+            dispatchLocalAlerts(location)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun fetchCurrentLocation(onLocationResolved: (Location?) -> Unit) {
         if (ActivityCompat.checkSelfPermission(
                 this,
                 Manifest.permission.ACCESS_FINE_LOCATION
             ) != PackageManager.PERMISSION_GRANTED
         ) {
-            dispatchLocalAlerts(null)
+            onLocationResolved(null)
             return
         }
 
+        val resolved = AtomicBoolean(false)
+        val finish: (Location?) -> Unit = { loc ->
+            if (resolved.compareAndSet(false, true)) {
+                onLocationResolved(loc)
+            }
+        }
+
         val cts = CancellationTokenSource()
+        mainHandler.postDelayed({
+            if (!resolved.get()) {
+                cts.cancel()
+                fusedLocationClient.lastLocation
+                    .addOnSuccessListener { lastLoc -> finish(lastLoc) }
+                    .addOnFailureListener { finish(null) }
+            }
+        }, 3000L)
+
         fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
             .addOnSuccessListener { location ->
                 if (location != null) {
-                    dispatchLocalAlerts(location)
+                    finish(location)
                 } else {
                     fusedLocationClient.lastLocation
-                        .addOnSuccessListener { lastLoc ->
-                            dispatchLocalAlerts(lastLoc)
-                        }
-                        .addOnFailureListener {
-                            dispatchLocalAlerts(null)
-                        }
+                        .addOnSuccessListener { lastLoc -> finish(lastLoc) }
+                        .addOnFailureListener { finish(null) }
                 }
             }
             .addOnFailureListener {
-                dispatchLocalAlerts(null)
+                fusedLocationClient.lastLocation
+                    .addOnSuccessListener { lastLoc -> finish(lastLoc) }
+                    .addOnFailureListener { finish(null) }
             }
     }
 
@@ -385,11 +560,28 @@ class ResQnetWakeService : Service(), RecognitionListener {
         val digits = raw.replace(Regex("[^\\d+]"), "")
         if (digits.isBlank()) return ""
         if (digits.startsWith("+")) return digits
+        if (digits.length == 11 && digits.startsWith("0")) return "+91${digits.substring(1)}"
+        if (digits.length == 12 && digits.startsWith("91")) return "+$digits"
         if (digits.length == 10) return "+91$digits"
         return digits
     }
 
-    private fun sendDirectSimSms(location: Location?) {
+    private fun splitSavedPhones(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.split(",")
+            .map { normalizePhoneForSms(it.trim()) }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    private fun getContactsFromPrefs(): List<String> {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return (splitSavedPhones(prefs.getString(KEY_CIRCLE1_PHONE, null)) +
+            splitSavedPhones(prefs.getString(KEY_CIRCLE2_PHONE, null)))
+            .distinct()
+    }
+
+    private fun sendDirectSimSms(location: Location?, overridePhones: List<String> = emptyList()) {
         if (ActivityCompat.checkSelfPermission(
                 this,
                 Manifest.permission.SEND_SMS
@@ -398,15 +590,11 @@ class ResQnetWakeService : Service(), RecognitionListener {
             return
         }
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val rawNumbers = listOfNotNull(
-            prefs.getString(KEY_CIRCLE1_PHONE, null),
-            prefs.getString(KEY_CIRCLE2_PHONE, null)
-        )
-            .flatMap { it.split(",") }
-            .map { normalizePhoneForSms(it.trim()) }
-            .filter { it.isNotBlank() }
-            .distinct()
+        val rawNumbers = if (overridePhones.isNotEmpty()) {
+            overridePhones.distinct()
+        } else {
+            getContactsFromPrefs()
+        }
 
         if (rawNumbers.isEmpty()) return
 
@@ -437,14 +625,125 @@ class ResQnetWakeService : Service(), RecognitionListener {
         }
     }
 
+    private fun buildContactsJsonFromPrefs(): JSONObject {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val circle1Arr = JSONArray().apply {
+            for (phone in splitSavedPhones(prefs.getString(KEY_CIRCLE1_PHONE, null))) {
+                put(JSONObject().put("phone", phone))
+            }
+        }
+        val circle2Arr = JSONArray().apply {
+            for (phone in splitSavedPhones(prefs.getString(KEY_CIRCLE2_PHONE, null))) {
+                put(JSONObject().put("phone", phone))
+            }
+        }
+        return JSONObject().apply {
+            put("circle1", circle1Arr)
+            put("circle2", circle2Arr)
+        }
+    }
+
+    private fun executeArmRequest(payloadString: String, authCookie: String): Int {
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val body = payloadString.toRequestBody(mediaType)
+        val builder = Request.Builder()
+            .url("${getServerBaseUrl()}/api/arm")
+            .post(body)
+        if (authCookie.isNotBlank()) {
+            builder.header("Cookie", authCookie)
+        }
+        httpClient.newCall(builder.build()).execute().use { response ->
+            response.body?.close()
+            return response.code
+        }
+    }
+
+    private fun mergeCookieHeader(existing: String, name: String, value: String): String {
+        val pairs = linkedMapOf<String, String>()
+        for (part in existing.split(";")) {
+            val trimmed = part.trim()
+            val eqIdx = trimmed.indexOf('=')
+            if (eqIdx > 0) {
+                val k = trimmed.substring(0, eqIdx).trim()
+                val v = trimmed.substring(eqIdx + 1).trim()
+                if (k.isNotEmpty() && v.isNotEmpty()) {
+                    pairs[k] = v
+                }
+            }
+        }
+        if (value.isNotEmpty()) {
+            pairs[name] = value
+        } else {
+            pairs.remove(name)
+        }
+        return pairs.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    private fun refreshAuthCookies(authCookie: String, refreshCookie: String): String? {
+        val combinedCookie = listOf(authCookie, refreshCookie)
+            .filter { it.isNotBlank() }
+            .joinToString("; ")
+        if (combinedCookie.isBlank()) return null
+
+        val mediaType = "application/json; charset=utf-8".toMediaType()
+        val request = Request.Builder()
+            .url("${getServerBaseUrl()}/api/auth/refresh")
+            .header("Cookie", combinedCookie)
+            .post("{}".toRequestBody(mediaType))
+            .build()
+
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                response.body?.close()
+                return null
+            }
+
+            var updatedAuthCookie = authCookie
+            var updatedRefreshCookie = refreshCookie
+            for (setCookie in response.headers("Set-Cookie")) {
+                val pair = setCookie.substringBefore(";").trim()
+                val eqIdx = pair.indexOf('=')
+                if (eqIdx <= 0) continue
+                val cookieName = pair.substring(0, eqIdx).trim()
+                val cookieValue = pair.substring(eqIdx + 1).trim()
+                if (cookieName == "resqnet_refresh") {
+                    updatedRefreshCookie = mergeCookieHeader(updatedRefreshCookie, cookieName, cookieValue)
+                } else {
+                    updatedAuthCookie = mergeCookieHeader(updatedAuthCookie, cookieName, cookieValue)
+                }
+            }
+
+            val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .putString(KEY_AUTH_COOKIE, updatedAuthCookie)
+                .putString(KEY_REFRESH_COOKIE, updatedRefreshCookie)
+                .apply()
+
+            response.body?.close()
+            return updatedAuthCookie
+        }
+    }
+
     private fun postArmToServer(location: Location?) {
         serviceScope.launch {
             try {
+                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val wakePhrase = getSavedWakePhrase()
+                val ntfyTopic = prefs.getString(KEY_NTFY_TOPIC, "")?.trim() ?: ""
+                val contactsJson = buildContactsJsonFromPrefs()
+
                 val payload = JSONObject().apply {
                     put("source", "wake_phrase")
                     put("device", "android_background_service")
                     put("screenState", "locked_or_off")
                     put("timestamp", System.currentTimeMillis())
+                    if (wakePhrase.isNotBlank()) {
+                        put("wakePhrase", wakePhrase)
+                    }
+                    if (ntfyTopic.isNotBlank()) {
+                        put("ntfyTopic", ntfyTopic)
+                    }
+                    put("contacts", contactsJson)
                     if (location != null) {
                         val locJson = JSONObject().apply {
                             put("lat", location.latitude)
@@ -455,15 +754,16 @@ class ResQnetWakeService : Service(), RecognitionListener {
                     }
                 }
 
-                val mediaType = "application/json; charset=utf-8".toMediaType()
-                val body = payload.toString().toRequestBody(mediaType)
-                val request = Request.Builder()
-                    .url("${getServerBaseUrl()}/api/arm")
-                    .post(body)
-                    .build()
+                val payloadString = payload.toString()
+                val authCookie = prefs.getString(KEY_AUTH_COOKIE, "")?.trim() ?: ""
+                val refreshCookie = prefs.getString(KEY_REFRESH_COOKIE, "")?.trim() ?: ""
 
-                httpClient.newCall(request).execute().use { response ->
-                    response.body?.close()
+                val statusCode = executeArmRequest(payloadString, authCookie)
+                if (statusCode == 401 && refreshCookie.isNotBlank()) {
+                    val refreshedAuthCookie = refreshAuthCookies(authCookie, refreshCookie)
+                    if (!refreshedAuthCookie.isNullOrBlank()) {
+                        executeArmRequest(payloadString, refreshedAuthCookie)
+                    }
                 }
             } catch (_: Exception) {
                 // Fail silently to preserve covert operation.

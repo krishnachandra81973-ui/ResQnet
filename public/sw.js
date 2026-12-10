@@ -1,9 +1,9 @@
-const CACHE_NAME = 'resqnet-v50';
+const CACHE_NAME = 'resqnet-v51';
 const CORE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/js/app.js?v=11',
+  '/js/app.js?v=12',
   '/js/crypto.js',
   '/js/edgeEngine.js',
   '/js/map.js',

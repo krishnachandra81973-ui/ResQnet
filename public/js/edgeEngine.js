@@ -214,16 +214,17 @@ export class EdgeEngine {
       rec.onend = () => {
         if (!this.isListening || this.recognition !== rec) return;
         if (this.recRestartTimer) clearTimeout(this.recRestartTimer);
-        const delay =
-          this.lastSpeechError === 'not-allowed' || this.lastSpeechError === 'service-not-allowed'
-            ? 1500
-            : 250;
+        if (this.lastSpeechError === 'not-allowed' || this.lastSpeechError === 'service-not-allowed') {
+          this.recognition = null;
+          this.emitUpdate();
+          return;
+        }
         this.recRestartTimer = setTimeout(() => {
           this.recRestartTimer = null;
           if (!this.isListening || this.recognition !== rec) return;
           this.recognition = null;
           this.startSpeechRecognition();
-        }, delay);
+        }, 250);
       };
 
       this.recognition = rec;

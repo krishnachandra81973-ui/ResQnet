@@ -30,6 +30,7 @@ const state = {
   gpsWatchId: null,
   wakeLock: null,
   isArmed: false,
+  userStoppedVoiceShield: false,
   guardianMonitorActive: false,
   mapPinnedToPlace: false,
   savedContactsCount: 0,
@@ -385,6 +386,94 @@ function restoreSavedPermissions() {
   }
 }
 
+let micPermissionListenerBound = false;
+
+function clearStaleGrantedMicPermission() {
+  try {
+    const current = loadSavedPermissions();
+    if (String(current.mic || '').startsWith('Granted')) {
+      delete current.mic;
+      localStorage.setItem(PERM_STORAGE_KEY, JSON.stringify(current));
+    }
+  } catch {}
+}
+
+async function checkMicPermissionGranted() {
+  if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+    try {
+      const permStatus = await navigator.permissions.query({ name: 'microphone' });
+      if (!micPermissionListenerBound) {
+        micPermissionListenerBound = true;
+        permStatus.onchange = () => {
+          if (permStatus.state === 'granted') {
+            if (!window.ResQnetBridge) {
+              setPermStatus($('perm-mic-status'), 'Granted (Saved)');
+              savePermission('mic', 'Granted (Saved)');
+            }
+            void maybeAutoStartVoiceShield();
+          } else if (permStatus.state === 'denied') {
+            if (!window.ResQnetBridge) {
+              setPermStatus($('perm-mic-status'), 'Denied');
+              savePermission('mic', 'Denied');
+            }
+          } else if (permStatus.state === 'prompt') {
+            if (!window.ResQnetBridge) {
+              setPermStatus($('perm-mic-status'), 'Pending');
+              clearStaleGrantedMicPermission();
+            }
+          }
+        };
+      }
+
+      if (permStatus.state === 'granted') {
+        if (!window.ResQnetBridge) {
+          setPermStatus($('perm-mic-status'), 'Granted (Saved)');
+          savePermission('mic', 'Granted (Saved)');
+        }
+        return true;
+      }
+      if (permStatus.state === 'denied') {
+        if (!window.ResQnetBridge) {
+          setPermStatus($('perm-mic-status'), 'Denied');
+          savePermission('mic', 'Denied');
+        }
+        return false;
+      }
+      if (permStatus.state === 'prompt') {
+        if (!window.ResQnetBridge) {
+          setPermStatus($('perm-mic-status'), 'Pending');
+          clearStaleGrantedMicPermission();
+        }
+        return false;
+      }
+    } catch (_) {
+      // Fallback to localStorage only when Permissions API is unavailable or throws
+    }
+  }
+
+  return String(loadSavedPermissions().mic || '').startsWith('Granted');
+}
+
+async function maybeAutoStartVoiceShield({ force = false } = {}) {
+  if (window.ResQnetBridge) return false;
+  if (new URLSearchParams(window.location.search).get('track') || state.guardianMonitorActive) {
+    return false;
+  }
+  if (!loadSavedAccount()) return false;
+  if (state.isArmed || isCovertLockVisible()) return false;
+  if (state.userStoppedVoiceShield && !force) return false;
+  if (edgeEngine.isListening) return true;
+
+  const granted = await checkMicPermissionGranted();
+  if (!granted) return false;
+  if (state.isArmed || isCovertLockVisible() || edgeEngine.isListening) return false;
+  if (state.userStoppedVoiceShield && !force) return false;
+
+  if (force) state.userStoppedVoiceShield = false;
+  await edgeEngine.start().catch(() => {});
+  return edgeEngine.isListening;
+}
+
 // ==================== WAKE LOCK (LOCKED-SCREEN VOICE) ====================
 async function acquireWakeLock() {
   if (!('wakeLock' in navigator)) return;
@@ -578,6 +667,7 @@ function createAdditionalContactRow({ name = '', phone = '', circle = 'additiona
   phoneInput?.addEventListener('input', markUnsaved);
   circleSelect?.addEventListener('change', markUnsaved);
   removeBtn?.addEventListener('click', () => {
+    hideConfigSaveFeedback();
     row.remove();
     updateDashboardOverview();
   });
@@ -1222,9 +1312,21 @@ function normalizePhoneInput(raw) {
   return cleaned;
 }
 
-function syncAndroidBridge(wakePhrase, contactsOrCircle1, legacyCircle2) {
+function syncAndroidAuthCookies() {
   try {
-    if (window.ResQnetBridge && typeof window.ResQnetBridge.saveConfig === 'function') {
+    if (window.ResQnetBridge && typeof window.ResQnetBridge.syncAuthCookies === 'function') {
+      window.ResQnetBridge.syncAuthCookies();
+    }
+  } catch (_) {}
+}
+
+function syncAndroidBridge(wakePhrase, contactsOrCircle1, legacyCircle2, ntfyTopic) {
+  try {
+    if (
+      window.ResQnetBridge &&
+      (typeof window.ResQnetBridge.saveConfigWithNtfy === 'function' ||
+        typeof window.ResQnetBridge.saveConfig === 'function')
+    ) {
       let c1Joined = '';
       let c2Joined = '';
       if (contactsOrCircle1 && typeof contactsOrCircle1 === 'object' && !Array.isArray(contactsOrCircle1)) {
@@ -1243,11 +1345,24 @@ function syncAndroidBridge(wakePhrase, contactsOrCircle1, legacyCircle2) {
         c1Joined = normalizePhoneInput(contactsOrCircle1);
         c2Joined = normalizePhoneInput(legacyCircle2);
       }
-      window.ResQnetBridge.saveConfig(wakePhrase || '', c1Joined, c2Joined);
+      const cleanNtfy = sanitizeNtfyTopicInput(
+        ntfyTopic ?? $('input-ntfy-topic')?.value ?? state.ntfyTopic ?? ''
+      );
+      if (typeof window.ResQnetBridge.saveConfigWithNtfy === 'function') {
+        window.ResQnetBridge.saveConfigWithNtfy(wakePhrase || '', c1Joined, c2Joined, cleanNtfy);
+      } else {
+        window.ResQnetBridge.saveConfig(wakePhrase || '', c1Joined, c2Joined);
+      }
+      syncAndroidAuthCookies();
       setPermStatus($('perm-mic-status'), 'Granted (Android Service)');
       savePermission('mic', 'Granted (Android Service)');
     }
   } catch (_) {}
+}
+
+function hideConfigSaveFeedback() {
+  $('config-save-feedback')?.classList.add('hidden');
+  $('config-save-status')?.classList.add('hidden');
 }
 
 function hydrateConfigForm(config, { markSaved = false } = {}) {
@@ -1318,7 +1433,7 @@ async function loadConfig() {
     if (backendCount > 0 || config?.ntfyTopic) {
       hydrateConfigForm(config, { markSaved: true });
       const payload = buildContactsPayload();
-      syncAndroidBridge(config.wakePhrase, payload);
+      syncAndroidBridge(config.wakePhrase, payload, undefined, config.ntfyTopic);
       try {
         localStorage.setItem(
           CONFIG_STORAGE_KEY,
@@ -1361,7 +1476,7 @@ async function loadConfig() {
         }).catch(() => null);
         if (res?.ok && res.config) {
           hydrateConfigForm(res.config, { markSaved: true });
-          syncAndroidBridge(res.config.wakePhrase, res.config.contacts);
+          syncAndroidBridge(res.config.wakePhrase, res.config.contacts, undefined, res.config.ntfyTopic);
         }
       } else if (config?.wakePhrase) {
         hydrateConfigForm(config, { markSaved: false });
@@ -1384,7 +1499,7 @@ async function loadConfig() {
             },
           };
       hydrateConfigForm(normalizedLocal, { markSaved: false });
-      syncAndroidBridge(normalizedLocal.wakePhrase, normalizedLocal.contacts);
+      syncAndroidBridge(normalizedLocal.wakePhrase, normalizedLocal.contacts, undefined, normalizedLocal.ntfyTopic);
     }
   }
 }
@@ -1425,7 +1540,8 @@ function bindEvents() {
         clearTimeout(timer);
         setPermStatus(badge, 'Granted (Saved)');
         savePermission('mic', 'Granted (Saved)');
-        if (!edgeEngine.isListening) edgeEngine.start();
+        state.userStoppedVoiceShield = false;
+        if (!window.ResQnetBridge && !edgeEngine.isListening) void edgeEngine.start();
       }
     } catch (err) {
       if (!settled) {
@@ -1499,16 +1615,14 @@ function bindEvents() {
   $('dash-btn-open-live')?.addEventListener('click', () => {
     switchTab('live');
   });
-  $('dash-btn-test-siren')?.addEventListener('click', async () => {
-    if (isCovertLockVisible()) return;
-    state.guardianMonitorActive = true;
-    await sirenAlarm.activateForTier('TIER_2_ACTIVE_ESCALATION', { isTest: true });
-    switchTab('live');
-  });
 
   $('btn-add-contact')?.addEventListener('click', () => {
+    hideConfigSaveFeedback();
     createAdditionalContactRow({ name: '', phone: '', circle: 'additional', saved: false });
   });
+
+  $('config-form')?.addEventListener('input', hideConfigSaveFeedback);
+  $('config-form')?.addEventListener('change', hideConfigSaveFeedback);
 
   $('input-wake-phrase')?.addEventListener('input', (e) => {
     edgeEngine.setWakePhrase(e.target.value);
@@ -1531,6 +1645,7 @@ function bindEvents() {
   // Step 2: Config save (localStorage + backend + saved ticks)
   $('config-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    hideConfigSaveFeedback();
     const errEl = $('config-error');
     if (errEl) {
       errEl.textContent = '';
@@ -1575,7 +1690,12 @@ function bindEvents() {
       });
 
       const savedConfig = res?.config || { wakePhrase, ntfyTopic, contacts: contactsPayload };
-      syncAndroidBridge(savedConfig.wakePhrase || wakePhrase, savedConfig.contacts || contactsPayload);
+      syncAndroidBridge(
+        savedConfig.wakePhrase || wakePhrase,
+        savedConfig.contacts || contactsPayload,
+        undefined,
+        savedConfig.ntfyTopic ?? ntfyTopic
+      );
       try {
         localStorage.setItem(
           CONFIG_STORAGE_KEY,
@@ -1589,13 +1709,20 @@ function bindEvents() {
 
       markPersistedContactTicks(savedConfig.contacts || contactsPayload);
 
+      const feedback = $('config-save-feedback');
+      if (feedback) {
+        feedback.textContent = 'Saved your phrase';
+        feedback.classList.remove('hidden');
+      }
       const badge = $('config-save-status');
       if (badge) {
+        badge.textContent = 'Saved your phrase';
         badge.classList.remove('hidden');
-        setTimeout(() => badge.classList.add('hidden'), 2500);
       }
-      if (!edgeEngine.isListening) void edgeEngine.start();
+      state.userStoppedVoiceShield = false;
+      if (!window.ResQnetBridge && !edgeEngine.isListening) void edgeEngine.start();
     } catch (err) {
+      hideConfigSaveFeedback();
       if (errEl) {
         errEl.textContent = err?.message || 'Failed to save configuration.';
         errEl.classList.remove('hidden');
@@ -1607,15 +1734,12 @@ function bindEvents() {
   $('btn-toggle-voice-shield')?.addEventListener('click', () => {
     edgeEngine.setWakePhrase($('input-wake-phrase')?.value);
     if (edgeEngine.isListening) {
+      state.userStoppedVoiceShield = true;
       edgeEngine.stop();
     } else {
+      state.userStoppedVoiceShield = false;
       void edgeEngine.start();
     }
-  });
-  $('btn-activate-lock')?.addEventListener('click', async () => {
-    edgeEngine.setWakePhrase($('input-wake-phrase')?.value);
-    await showCovertLockScreen();
-    if (!edgeEngine.isListening) void edgeEngine.start();
   });
 
   $('btn-unlock-screen')?.addEventListener('click', async () => {
@@ -1925,6 +2049,7 @@ function init3DScrollAndAccount() {
     localStorage.removeItem(ACCOUNT_STORAGE_KEY);
     state.guardianMonitorActive = false;
     state.isArmed = false;
+    state.userStoppedVoiceShield = false;
     state.token = null;
     if (state.eventSource) {
       state.eventSource.close();
@@ -2018,7 +2143,9 @@ function init3DScrollAndAccount() {
         authModal.classList.remove('flex');
       }
       applyAccountHeader(account);
+      syncAndroidAuthCookies();
       await loadConfig();
+      await maybeAutoStartVoiceShield();
       switchTab('setup');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (error) {
@@ -2211,7 +2338,9 @@ function init3DScrollAndAccount() {
         authModal.classList.remove('flex');
       }
       applyAccountHeader(account);
+      syncAndroidAuthCookies();
       await loadConfig();
+      await maybeAutoStartVoiceShield();
       switchTab('setup');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (error) {
@@ -2254,12 +2383,14 @@ if (trackToken) {
   if (!savedAccount) {
     switchTab('welcome');
   }
-  apiJson('/api/auth/me').then(({ user }) => {
+  apiJson('/api/auth/me').then(async ({ user }) => {
     const account = { name: user.name || savedAccount?.name || 'Account', phone: user.phone || savedAccount?.phone || '' };
     localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(account));
     applyAccountHeader(account);
+    syncAndroidAuthCookies();
     switchTab(['setup', 'live'].includes(initialHash) ? initialHash : 'setup');
-    return loadConfig();
+    await loadConfig();
+    await maybeAutoStartVoiceShield();
   }).catch(() => {
     localStorage.removeItem(ACCOUNT_STORAGE_KEY);
     applyAccountHeader(null);
