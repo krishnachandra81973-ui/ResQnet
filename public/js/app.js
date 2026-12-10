@@ -525,7 +525,7 @@ async function showCovertLockScreen() {
     overlay.classList.add('flex');
   }
   updateLockClocks();
-  await acquireWakeLock();
+  void acquireWakeLock();
 }
 
 async function hideCovertLockScreen() {

@@ -78,7 +78,7 @@ class RestQuery {
     const params=[]; if (this.method==='GET' || this.returning) params.push(`select=${encodeURIComponent(this.columns)}`);
     params.push(...this.filters); if (this.sort) params.push(`order=${encodeURIComponent(this.sort)}`); if (this.rowLimit) params.push(`limit=${this.rowLimit}`);
     const url=`${this.client.url}/rest/v1/${this.table}${params.length?'?'+params.join('&'):''}`;
-    const headers={apikey:this.client.key,Authorization:`Bearer ${this.client.key}`, 'Content-Type':'application/json'};
+    const headers={apikey:this.client.key,Authorization:`Bearer ${this.client.authToken}`, 'Content-Type':'application/json'};
     if (this.method==='POST') headers.Prefer=this.returning?'return=representation':'return=minimal';
     if (this.method==='PATCH' || this.method==='DELETE') headers.Prefer=this.returning?'return=representation':'return=minimal';
     const response=await fetch(url,{method:this.method,headers,body:this.payload==null?undefined:JSON.stringify(this.payload)});
@@ -94,7 +94,7 @@ class RestQuery {
 }
 
 class SupabaseRestClient {
-  constructor(url,key) { this.url=url.replace(/\/$/,''); this.key=key; this.auth={getUser:async(token)=>{
+  constructor(url,key,authToken=null) { this.url=url.replace(/\/$/,''); this.key=key; this.authToken=authToken||key; this.auth={getUser:async(token)=>{
     const response=await fetch(`${this.url}/auth/v1/user`,{headers:{apikey:this.key,Authorization:`Bearer ${token}`}});
     const data=await response.json().catch(()=>({})); return response.ok?{data:{user:data},error:null}:{data:{user:null},error:data};
   }}; }
@@ -104,7 +104,7 @@ class SupabaseRestClient {
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
       const response = await fetch(`${this.url}/rest/v1/rpc/${encodeURIComponent(fn)}`, {
-        method:'POST', headers:{apikey:this.key,Authorization:`Bearer ${this.key}`,'Content-Type':'application/json'},
+        method:'POST', headers:{apikey:this.key,Authorization:`Bearer ${this.authToken}`,'Content-Type':'application/json'},
         body:JSON.stringify(args), signal:controller.signal
       });
       const raw=await response.text(); let data=null; try { data=raw?JSON.parse(raw):null; } catch { data=raw; }
@@ -117,6 +117,10 @@ export function getSupabaseAdmin() {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) throw restError('Supabase is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',503);
   if (!admin) admin=new SupabaseRestClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY);
   return admin;
+}
+export function getSupabaseForUser(accessToken) {
+  const { url, key } = getSupabaseAnonConfig();
+  return new SupabaseRestClient(url, key, accessToken);
 }
 export function getSupabaseAnonConfig() {
   const {SUPABASE_URL:url,SUPABASE_ANON_KEY:key}=process.env;
@@ -140,7 +144,7 @@ export async function requireAuth(req,_res,next) {
     }
     const {data,error}=await getSupabaseAdmin().auth.getUser(token);
     if (error || !data?.user) throw restError('Your session is invalid or expired. Please sign in again.',401);
-    req.user=data.user; req.accessToken=token; next();
+    req.user=data.user; req.accessToken=token; req.supabase=getSupabaseForUser(token); next();
   } catch(error) { next(error); }
 }
 export async function requireOwnedSession(req,_res,next) {

@@ -1218,4 +1218,81 @@ describe('ResQnet Backend API Lifecycle', () => {
       else process.env.SUPABASE_ANON_KEY = prevAnonKey;
     }
   });
+
+  it('Config endpoints use req.supabase and handle permission denied (42501) on profiles gracefully', async () => {
+    const prevAllowTestAuth = process.env.ALLOW_INSECURE_TEST_AUTH;
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevAnonKey = process.env.SUPABASE_ANON_KEY;
+    const prevFetch = globalThis.fetch;
+
+    const profileAuthHeaders = [];
+    let srv;
+    let eng;
+
+    try {
+      process.env.ALLOW_INSECURE_TEST_AUTH = 'false';
+      process.env.SUPABASE_URL = 'https://mock-supabase.local';
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key';
+      process.env.SUPABASE_ANON_KEY = 'mock-anon-key';
+
+      globalThis.fetch = async (url, init = {}) => {
+        const strUrl = String(url);
+        if (strUrl === 'https://mock-supabase.local/auth/v1/user') {
+          return { ok: true, status: 200, json: async () => ({ id: 'user-rls-1', phone: '+919876543210' }) };
+        }
+        if (strUrl.includes('/rest/v1/profiles')) {
+          profileAuthHeaders.push(init.headers?.Authorization || '');
+          return {
+            ok: false,
+            status: 403,
+            text: async () => JSON.stringify({ code: '42501', message: 'permission denied for table profiles' })
+          };
+        }
+        if (strUrl.includes('/rest/v1/rpc/replace_emergency_contacts')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify(null) };
+        }
+        if (strUrl.includes('/rest/v1/emergency_contacts')) {
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+        return prevFetch(url, init);
+      };
+
+      ({ server: srv, engine: eng } = await startTestServer({ storePath: null }));
+      const base = `http://127.0.0.1:${srv.address().port}`;
+      const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer user-jwt-123' };
+
+      const getRes = await fetch(`${base}/api/config`, { headers });
+      const getData = await getRes.json();
+      assert.equal(getRes.status, 200, JSON.stringify(getData));
+      assert.equal(getData.ok, true);
+
+      const postRes = await fetch(`${base}/api/config`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          wakePhrase: 'Check the blue notebook',
+          ntfyTopic: 'resqnet-rls-test',
+          contacts: { circle1: [{ name: 'Maa', phone: '+919876543211', sms: true }], circle2: [], additional: [] }
+        })
+      });
+      const postData = await postRes.json();
+      assert.equal(postRes.status, 200, JSON.stringify(postData));
+      assert.equal(postData.ok, true);
+      assert.equal(postData.config.ntfyTopic, 'resqnet-rls-test');
+      assert.ok(profileAuthHeaders.includes('Bearer user-jwt-123'), 'Expected req.supabase to send user JWT');
+    } finally {
+      if (eng) eng.shutdown();
+      if (srv) await new Promise((r) => srv.close(r));
+      globalThis.fetch = prevFetch;
+      if (prevAllowTestAuth === undefined) delete process.env.ALLOW_INSECURE_TEST_AUTH;
+      else process.env.ALLOW_INSECURE_TEST_AUTH = prevAllowTestAuth;
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevServiceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceKey;
+      if (prevAnonKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnonKey;
+    }
+  });
 });

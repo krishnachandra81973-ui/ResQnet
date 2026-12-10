@@ -23,6 +23,16 @@ function isMissingColumnError(error) {
   );
 }
 
+function isPermissionDeniedError(error) {
+  if (!error) return false;
+  return (
+    error.status === 401 ||
+    error.status === 403 ||
+    error.code === '42501' ||
+    /permission denied|row-level security|insufficient_privilege/i.test(error.message || '')
+  );
+}
+
 function normalizeContactListInput(list, defaultName = 'Emergency contact') {
   if (!Array.isArray(list)) return [];
   const normalized = [];
@@ -216,28 +226,38 @@ export function createApp(options = {}) {
     return { circle1, circle2, additional, securityWebhook: '' };
   }
 
-  async function readUserProfileConfig(userId) {
+  async function readUserProfileConfig(userId, dbClient = null) {
     if (useMemoryStore) return {};
-    const { data, error } = await getSupabaseAdmin()
-      .from('profiles')
-      .select('wake_phrase,ntfy_topic')
-      .eq('id', userId)
-      .maybeSingle();
-    if (error) {
+    const clients = dbClient ? [dbClient, getSupabaseAdmin()] : [getSupabaseAdmin()];
+    let lastError = null;
+    for (const db of clients) {
+      const { data, error } = await db
+        .from('profiles')
+        .select('wake_phrase,ntfy_topic')
+        .eq('id', userId)
+        .maybeSingle();
+      if (!error) {
+        const out = {};
+        if (typeof data?.wake_phrase === 'string' && data.wake_phrase.trim()) {
+          out.wakePhrase = data.wake_phrase.trim();
+        }
+        if (typeof data?.ntfy_topic === 'string') {
+          out.ntfyTopic = normalizeNtfyTopic(data.ntfy_topic);
+        }
+        return out;
+      }
       if (isMissingColumnError(error)) return {};
+      if (isPermissionDeniedError(error)) {
+        lastError = error;
+        continue;
+      }
       throw error;
     }
-    const out = {};
-    if (typeof data?.wake_phrase === 'string' && data.wake_phrase.trim()) {
-      out.wakePhrase = data.wake_phrase.trim();
-    }
-    if (typeof data?.ntfy_topic === 'string') {
-      out.ntfyTopic = normalizeNtfyTopic(data.ntfy_topic);
-    }
-    return out;
+    if (lastError && isPermissionDeniedError(lastError)) return {};
+    return {};
   }
 
-  async function writeUserProfileConfig(userId, { wakePhrase, ntfyTopic }) {
+  async function writeUserProfileConfig(userId, { wakePhrase, ntfyTopic }, dbClient = null) {
     if (useMemoryStore) return;
     const patch = {};
     if (typeof wakePhrase === 'string' && wakePhrase.trim()) {
@@ -248,11 +268,14 @@ export function createApp(options = {}) {
     }
     if (!Object.keys(patch).length) return;
     patch.updated_at = new Date().toISOString();
-    const { error } = await getSupabaseAdmin()
-      .from('profiles')
-      .update(patch)
-      .eq('id', userId);
-    if (error && !isMissingColumnError(error)) {
+    const clients = dbClient ? [dbClient, getSupabaseAdmin()] : [getSupabaseAdmin()];
+    for (const db of clients) {
+      const { error } = await db
+        .from('profiles')
+        .update(patch)
+        .eq('id', userId);
+      if (!error || isMissingColumnError(error)) return;
+      if (isPermissionDeniedError(error)) continue;
       throw error;
     }
   }
@@ -366,7 +389,7 @@ export function createApp(options = {}) {
       const config = engine.getConfig();
       config.contacts = await readUserContacts(req.user.id);
       if (!useMemoryStore) {
-        const profileCfg = await readUserProfileConfig(req.user.id);
+        const profileCfg = await readUserProfileConfig(req.user.id, req.supabase);
         if (profileCfg.wakePhrase) config.wakePhrase = profileCfg.wakePhrase;
         if (profileCfg.ntfyTopic !== undefined) config.ntfyTopic = profileCfg.ntfyTopic;
       }
@@ -447,14 +470,14 @@ export function createApp(options = {}) {
       await writeUserProfileConfig(req.user.id, {
         wakePhrase: body.wakePhrase,
         ntfyTopic: sanitizedNtfyTopic
-      });
+      }, req.supabase);
 
       const config = engine.updateConfig({
         wakePhrase: body.wakePhrase,
         ...(sanitizedNtfyTopic !== undefined ? { ntfyTopic: sanitizedNtfyTopic } : {})
       });
       config.contacts = await readUserContacts(req.user.id);
-      const profileCfg = await readUserProfileConfig(req.user.id);
+      const profileCfg = await readUserProfileConfig(req.user.id, req.supabase);
       if (profileCfg.wakePhrase) config.wakePhrase = profileCfg.wakePhrase;
       if (profileCfg.ntfyTopic !== undefined) config.ntfyTopic = profileCfg.ntfyTopic;
 
@@ -496,7 +519,7 @@ export function createApp(options = {}) {
       }
 
       if (!useMemoryStore && !ntfyTopic) {
-        const profileCfg = await readUserProfileConfig(req.user.id);
+        const profileCfg = await readUserProfileConfig(req.user.id, req.supabase);
         if (profileCfg.ntfyTopic) ntfyTopic = profileCfg.ntfyTopic;
       }
 

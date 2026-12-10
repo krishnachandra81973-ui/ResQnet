@@ -70,7 +70,12 @@ export class EdgeEngine {
     this.speechStatus = 'Mic ready — listening for phrase...';
 
     this.startSpeechRecognition();
-    await this.startAudioAnalyser().catch(() => {});
+    // Avoid opening a competing getUserMedia() stream when SpeechRecognition owns the mic;
+    // concurrent mic capture triggers 'audio-capture' failures on Android & mobile Chrome.
+    const hasSpeechRec = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!hasSpeechRec) {
+      await this.startAudioAnalyser().catch(() => {});
+    }
     this.startDeviceMotion();
 
     // Ambient baseline ticker for UI smoothness when no real mic/motion is active
@@ -161,23 +166,33 @@ export class EdgeEngine {
       };
 
       rec.onresult = (event) => {
-        let transcript = '';
+        let fullTranscript = '';
+        let recentTranscript = '';
         let matchedTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        for (let i = 0; i < event.results.length; i++) {
           const chunk = event.results[i]?.[0]?.transcript || '';
-          transcript += chunk + ' ';
-          if (!matchedTranscript && this.matchesWakePhrase(chunk)) {
-            matchedTranscript = chunk.trim();
+          fullTranscript += chunk + ' ';
+          if (i >= event.resultIndex) {
+            recentTranscript += chunk + ' ';
+            if (!matchedTranscript && this.matchesWakePhrase(chunk)) {
+              matchedTranscript = chunk.trim();
+            }
           }
         }
-        transcript = transcript.trim();
-        if (transcript) {
-          this.lastTranscript = transcript;
+        fullTranscript = fullTranscript.trim();
+        recentTranscript = recentTranscript.trim();
+        const displayTranscript = recentTranscript || fullTranscript;
+        if (displayTranscript) {
+          this.lastTranscript = displayTranscript;
           this.lastSpeechError = null;
           this.speechStatus = 'Mic ready — listening for phrase...';
         }
-        if (matchedTranscript || this.matchesWakePhrase(transcript)) {
-          this.triggerWakePhrase(matchedTranscript || transcript, 'speech_recognition');
+        if (
+          matchedTranscript ||
+          this.matchesWakePhrase(recentTranscript) ||
+          this.matchesWakePhrase(fullTranscript)
+        ) {
+          this.triggerWakePhrase(matchedTranscript || displayTranscript, 'speech_recognition');
         } else {
           this.emitUpdate();
         }
@@ -215,7 +230,12 @@ export class EdgeEngine {
         if (!this.isListening || this.recognition !== rec) return;
         if (this.recRestartTimer) clearTimeout(this.recRestartTimer);
         if (this.lastSpeechError === 'not-allowed' || this.lastSpeechError === 'service-not-allowed') {
+          this.isListening = false;
           this.recognition = null;
+          if (this.simInterval) {
+            clearInterval(this.simInterval);
+            this.simInterval = null;
+          }
           this.emitUpdate();
           return;
         }
