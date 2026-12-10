@@ -230,6 +230,27 @@
   <!-- Main Content -->
   <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 py-6 sm:py-10">
 
+    <!-- Guardian Topic 24x7 APK Arming Banner (shown when ?guardian_topic= is present) -->
+    <div id="guardian-topic-arm-banner" class="hidden mb-6 glass-card rounded-3xl p-4 sm:p-5 border border-emerald-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="guardian-topic-arm-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/45">
+            24x7 BACKGROUND SIREN ARMED
+          </span>
+          <span id="guardian-topic-arm-topic" class="text-xs font-mono text-rose-100/90"></span>
+        </div>
+        <p id="guardian-topic-arm-text" class="text-xs sm:text-sm font-semibold text-white leading-relaxed"></p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <a id="guardian-topic-apk-link" href="/downloads/ResQnet.apk" download="ResQnet.apk" class="hidden min-h-[40px] px-4 py-2 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:brightness-110 text-white text-xs font-bold transition shadow-md inline-flex items-center gap-1.5">
+          Download ResQnet.apk
+        </a>
+        <button id="btn-stop-phone-siren-banner" type="button" class="hidden min-h-[40px] px-4 py-2 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold transition shadow-md">
+          Stop Phone Siren
+        </button>
+      </div>
+    </div>
+
     <!-- ==================== WELCOME: LANDING PAGE + MEDIUM ROSY-PINK CARDS ==================== -->
     <section id="view-welcome" class="tab-view space-y-14 pb-12">
 
@@ -841,6 +862,12 @@
               <input id="input-ntfy-topic" type="text" placeholder="e.g. resqnet-guardian-alerts (letters, numbers, - or _)"
                 class="w-full min-h-[42px] px-3.5 py-2 rounded-2xl bg-[#3b0e24]/80 border border-rose-300/35 text-xs font-mono text-white placeholder-rose-200/60 focus:outline-none focus:border-rose-300 focus:ring-2 focus:ring-rose-400/30 transition" />
               <p class="text-[11px] text-rose-100/80">Guardians subscribed to this free ntfy.sh topic receive urgent loud push alerts even when away from the browser.</p>
+              <div id="guardian-apk-link-row" class="hidden pt-1 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] text-emerald-200/90">1-tap APK arming link for your guardian:</span>
+                <button id="btn-copy-guardian-apk-link" type="button" class="min-h-[34px] px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/45 text-emerald-100 text-xs font-bold transition whitespace-nowrap">
+                  Copy Guardian APK Alert Link
+                </button>
+              </div>
             </div>
 
             <p id="config-error" class="hidden text-xs font-semibold text-amber-200 bg-rose-950/60 border border-rose-300/35 rounded-xl px-3 py-2"></p>
@@ -919,6 +946,9 @@
           </button>
           <button id="btn-acknowledge-alarm" type="button" class="hidden min-h-[40px] px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold transition shadow-md">
             Acknowledge &amp; Mute Siren
+          </button>
+          <button id="btn-stop-phone-siren" type="button" class="hidden min-h-[40px] px-4 py-2 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold transition shadow-md">
+            Stop Phone Siren
           </button>
           <button id="btn-test-siren" type="button" class="min-h-[40px] px-3.5 py-2 rounded-2xl bg-rose-500/30 hover:bg-rose-500/45 border border-rose-300/45 text-white text-xs font-bold transition">
             Test Guardian Siren

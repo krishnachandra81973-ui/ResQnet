@@ -56,7 +56,20 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
         val serverUrl = prefs.getString(ResQnetWakeService.KEY_SERVER_URL, DEFAULT_WEB_URL)
             ?: DEFAULT_WEB_URL
-        webView.loadUrl(serverUrl)
+        val initialUrl = handleGuardianIntent(intent) ?: serverUrl
+        if (hasGuardianConfig()) {
+            startGuardianAlertService()
+        }
+        webView.loadUrl(initialUrl)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val targetUrl = handleGuardianIntent(intent)
+        if (!targetUrl.isNullOrBlank()) {
+            webView.loadUrl(targetUrl)
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -76,6 +89,7 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 syncAuthCookiesFromWebView()
+                extractGuardianParamsFromUrl(url)
             }
         }
         webView.webChromeClient = object : WebChromeClient() {
@@ -200,6 +214,37 @@ class MainActivity : Activity() {
             } catch (_: Exception) {
             }
         }
+
+        @JavascriptInterface
+        fun enableGuardianMonitor(ntfyTopic: String?, trackToken: String?) {
+            saveGuardianConfig(ntfyTopic, trackToken)
+            if (hasGuardianConfig()) {
+                startGuardianAlertService()
+            }
+        }
+
+        @JavascriptInterface
+        fun disableGuardianMonitor() {
+            clearGuardianConfig()
+            stopGuardianAlertService()
+        }
+
+        @JavascriptInterface
+        fun stopGuardianSiren() {
+            if (!GuardianAlertService.isRunning) return
+            try {
+                val intent = Intent(this@MainActivity, GuardianAlertService::class.java).apply {
+                    action = GuardianAlertService.ACTION_STOP_SIREN
+                }
+                startService(intent)
+            } catch (_: Exception) {
+            }
+        }
+
+        @JavascriptInterface
+        fun isGuardianMonitorActive(): Boolean {
+            return GuardianAlertService.isRunning
+        }
     }
 
     private fun saveConfigInternal(
@@ -273,6 +318,129 @@ class MainActivity : Activity() {
         try {
             val serviceIntent = Intent(this, ResQnetWakeService::class.java)
             ContextCompat.startForegroundService(this, serviceIntent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun startGuardianAlertService() {
+        try {
+            val serviceIntent = Intent(this, GuardianAlertService::class.java).apply {
+                action = GuardianAlertService.ACTION_START_MONITOR
+            }
+            ContextCompat.startForegroundService(this, serviceIntent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun stopGuardianAlertService() {
+        try {
+            if (GuardianAlertService.isRunning) {
+                val stopIntent = Intent(this, GuardianAlertService::class.java).apply {
+                    action = GuardianAlertService.ACTION_STOP_MONITOR
+                }
+                startService(stopIntent)
+            } else {
+                stopService(Intent(this, GuardianAlertService::class.java))
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun hasGuardianConfig(): Boolean {
+        val prefs = getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+        val topic = prefs.getString(GuardianAlertService.KEY_GUARDIAN_NTFY_TOPIC, "")?.trim().orEmpty()
+        val token = prefs.getString(GuardianAlertService.KEY_GUARDIAN_TRACK_TOKEN, "")?.trim().orEmpty()
+        return topic.isNotEmpty() || token.isNotEmpty()
+    }
+
+    private fun saveGuardianConfig(ntfyTopic: String?, trackToken: String?) {
+        val cleanTopic = ntfyTopic?.trim()
+        val cleanToken = trackToken?.trim()
+        try {
+            getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+                if (!cleanTopic.isNullOrEmpty()) {
+                    putString(GuardianAlertService.KEY_GUARDIAN_NTFY_TOPIC, cleanTopic)
+                }
+                if (!cleanToken.isNullOrEmpty()) {
+                    putString(GuardianAlertService.KEY_GUARDIAN_TRACK_TOKEN, cleanToken)
+                }
+                apply()
+            }
+            createDeviceProtectedStorageContext()
+                .getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .apply {
+                    if (!cleanTopic.isNullOrEmpty()) {
+                        putString(GuardianAlertService.KEY_GUARDIAN_NTFY_TOPIC, cleanTopic)
+                    }
+                    if (!cleanToken.isNullOrEmpty()) {
+                        putString(GuardianAlertService.KEY_GUARDIAN_TRACK_TOKEN, cleanToken)
+                    }
+                    apply()
+                }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun clearGuardianConfig() {
+        try {
+            getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE).edit().apply {
+                remove(GuardianAlertService.KEY_GUARDIAN_NTFY_TOPIC)
+                remove(GuardianAlertService.KEY_GUARDIAN_TRACK_TOKEN)
+                apply()
+            }
+            createDeviceProtectedStorageContext()
+                .getSharedPreferences(ResQnetWakeService.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .apply {
+                    remove(GuardianAlertService.KEY_GUARDIAN_NTFY_TOPIC)
+                    remove(GuardianAlertService.KEY_GUARDIAN_TRACK_TOKEN)
+                    apply()
+                }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleGuardianIntent(intent: Intent?): String? {
+        if (intent == null) return null
+        val dataUri = intent.data
+        val extraUrl = intent.getStringExtra(GuardianAlertService.EXTRA_TRACK_URL)?.trim()
+        val extraTopic = intent.getStringExtra(GuardianAlertService.EXTRA_GUARDIAN_TOPIC)?.trim()
+        val extraToken = intent.getStringExtra(GuardianAlertService.EXTRA_TRACK_TOKEN)?.trim()
+
+        val uriTopic = dataUri?.getQueryParameter("guardian_topic")?.trim()
+        val uriToken = dataUri?.getQueryParameter("track")?.trim()
+
+        val resolvedTopic = uriTopic?.takeIf { it.isNotEmpty() } ?: extraTopic?.takeIf { it.isNotEmpty() }
+        val resolvedToken = uriToken?.takeIf { it.isNotEmpty() } ?: extraToken?.takeIf { it.isNotEmpty() }
+
+        if (resolvedTopic != null || resolvedToken != null) {
+            saveGuardianConfig(resolvedTopic, resolvedToken)
+            startGuardianAlertService()
+        }
+
+        if (!extraUrl.isNullOrBlank()) {
+            return extraUrl
+        }
+        if (dataUri != null && (dataUri.scheme == "http" || dataUri.scheme == "https")) {
+            return dataUri.toString()
+        }
+        if (!resolvedToken.isNullOrBlank()) {
+            return "${getServerBaseUrl()}/?track=${Uri.encode(resolvedToken)}"
+        }
+        return null
+    }
+
+    private fun extractGuardianParamsFromUrl(url: String?) {
+        if (url.isNullOrBlank()) return
+        try {
+            val uri = Uri.parse(url)
+            val topic = uri.getQueryParameter("guardian_topic")?.trim()?.takeIf { it.isNotEmpty() }
+            val token = uri.getQueryParameter("track")?.trim()?.takeIf { it.isNotEmpty() }
+            if (topic != null || token != null) {
+                saveGuardianConfig(topic, token)
+                startGuardianAlertService()
+            }
         } catch (_: Exception) {
         }
     }

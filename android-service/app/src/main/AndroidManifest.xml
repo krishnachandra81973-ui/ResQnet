@@ -24,6 +24,11 @@
     <!-- Required for PARTIAL_WAKE_LOCK when screen is OFF/locked -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Required for Guardian Background Siren mode -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+
     <!-- Required on Android 13+ for foreground service notification -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -61,6 +66,13 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".GuardianAlertService"
+            android:enabled="true"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="remoteMessaging" />
 
         <receiver
             android:name=".BootReceiver"

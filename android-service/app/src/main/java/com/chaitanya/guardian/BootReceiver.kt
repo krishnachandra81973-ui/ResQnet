@@ -36,16 +36,33 @@ class BootReceiver : BroadcastReceiver() {
             action == Intent.ACTION_USER_UNLOCKED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
-            if (!isServiceEnabled(context)) return
+            var postedResumeNotification = false
 
-            val serviceIntent = Intent(context, ResQnetWakeService::class.java)
-            try {
-                ContextCompat.startForegroundService(context, serviceIntent)
-            } catch (e: Exception) {
-                if (isFgsStartRestricted(e) || e is SecurityException || e is IllegalStateException) {
-                    // Android 14/15 may block microphone FGS start from background boot/update broadcasts.
-                    // Post a discreet silent notification launching MainActivity so tapping resumes protection.
-                    postDiscreetResumeNotification(context)
+            if (isServiceEnabled(context)) {
+                val serviceIntent = Intent(context, ResQnetWakeService::class.java)
+                try {
+                    ContextCompat.startForegroundService(context, serviceIntent)
+                } catch (e: Exception) {
+                    if (isFgsStartRestricted(e) || e is SecurityException || e is IllegalStateException) {
+                        // Android 14/15 may block microphone FGS start from background boot/update broadcasts.
+                        // Post a discreet silent notification launching MainActivity so tapping resumes protection.
+                        postDiscreetResumeNotification(context)
+                        postedResumeNotification = true
+                    }
+                }
+            }
+
+            if (hasGuardianMonitorConfig(context)) {
+                val guardianIntent = Intent(context, GuardianAlertService::class.java)
+                guardianIntent.action = GuardianAlertService.ACTION_START_MONITOR
+                try {
+                    ContextCompat.startForegroundService(context, guardianIntent)
+                } catch (e: Exception) {
+                    if (!postedResumeNotification &&
+                        (isFgsStartRestricted(e) || e is SecurityException || e is IllegalStateException)
+                    ) {
+                        postDiscreetResumeNotification(context)
+                    }
                 }
             }
         }
@@ -76,6 +93,38 @@ class BootReceiver : BroadcastReceiver() {
             dpPrefs.getBoolean(ResQnetWakeService.KEY_SERVICE_ENABLED, true)
         } catch (_: Exception) {
             true
+        }
+    }
+
+    private fun hasGuardianMonitorConfig(context: Context): Boolean {
+        val userManager = context.getSystemService(UserManager::class.java)
+        val isUnlocked = userManager?.isUserUnlocked ?: true
+
+        if (isUnlocked) {
+            try {
+                val cePrefs = context.getSharedPreferences(
+                    ResQnetWakeService.PREFS_NAME,
+                    Context.MODE_PRIVATE
+                )
+                val topic = cePrefs.getString(GuardianAlertService.KEY_GUARDIAN_NTFY_TOPIC, "")?.trim().orEmpty()
+                val token = cePrefs.getString(GuardianAlertService.KEY_GUARDIAN_TRACK_TOKEN, "")?.trim().orEmpty()
+                if (topic.isNotEmpty() || token.isNotEmpty()) return true
+            } catch (_: IllegalStateException) {
+                // Credential-encrypted storage still locked; fall back to device-protected storage.
+            }
+        }
+
+        return try {
+            val dpContext = context.createDeviceProtectedStorageContext()
+            val dpPrefs = dpContext.getSharedPreferences(
+                ResQnetWakeService.PREFS_NAME,
+                Context.MODE_PRIVATE
+            )
+            val topic = dpPrefs.getString(GuardianAlertService.KEY_GUARDIAN_NTFY_TOPIC, "")?.trim().orEmpty()
+            val token = dpPrefs.getString(GuardianAlertService.KEY_GUARDIAN_TRACK_TOKEN, "")?.trim().orEmpty()
+            topic.isNotEmpty() || token.isNotEmpty()
+        } catch (_: Exception) {
+            false
         }
     }
 

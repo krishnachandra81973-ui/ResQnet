@@ -32,6 +32,7 @@ const state = {
   isArmed: false,
   userStoppedVoiceShield: false,
   guardianMonitorActive: false,
+  guardianMonitorArmed: false,
   mapPinnedToPlace: false,
   savedContactsCount: 0,
   ntfyTopic: '',
@@ -61,7 +62,17 @@ function renderGuardianAlarmBanner(alarm) {
   const hintEl = $('guardian-alarm-hint');
   const btnUnmute = $('btn-unmute-siren');
   const btnAck = $('btn-acknowledge-alarm');
+  const btnStopPhoneSiren = $('btn-stop-phone-siren');
   if (!banner) return;
+
+  const isTrackMode = Boolean(new URLSearchParams(window.location.search).get('track'));
+  const canStopPhoneSiren = typeof window.ResQnetBridge?.stopGuardianSiren === 'function';
+  if (btnStopPhoneSiren) {
+    btnStopPhoneSiren.classList.toggle(
+      'hidden',
+      !(canStopPhoneSiren && (isTrackMode || state.guardianMonitorArmed || alarm?.isActive))
+    );
+  }
 
   if (state.alarmElapsedTimer) {
     clearInterval(state.alarmElapsedTimer);
@@ -77,9 +88,13 @@ function renderGuardianAlarmBanner(alarm) {
     if (tierLabel) tierLabel.textContent = 'Guardian Monitor Ready';
     elapsedEl?.classList.add('hidden');
     if (hintEl) {
+      hintEl.className = 'text-xs text-rose-100/90';
       hintEl.textContent = 'Plays a loud WebAudio siren, triggers vibration, and sends a persistent browser notification when SOS activates in Guardian view.';
     }
-    btnUnmute?.classList.add('hidden');
+    if (btnUnmute) {
+      btnUnmute.textContent = 'Tap to Unmute Loud Siren';
+      btnUnmute.className = 'hidden min-h-[40px] px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-md animate-pulse';
+    }
     btnAck?.classList.add('hidden');
     return;
   }
@@ -108,20 +123,27 @@ function renderGuardianAlarmBanner(alarm) {
       stateBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/45';
     }
     if (hintEl) {
+      hintEl.className = 'text-xs text-rose-100/90';
       hintEl.textContent = 'Siren & vibration silenced for this tier. Alarm will automatically re-trigger if the SOS escalates to a higher tier.';
     }
     btnUnmute?.classList.add('hidden');
     btnAck?.classList.add('hidden');
   } else if (alarm.needsGesture) {
-    banner.className = 'glass-card rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ring-2 ring-amber-400';
+    banner.className = 'rounded-3xl p-4 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-gradient-to-r from-amber-950/95 via-rose-950/95 to-amber-900/95 border-2 border-amber-400 ring-4 ring-amber-400/50 shadow-2xl shadow-amber-500/30';
     if (stateBadge) {
       stateBadge.textContent = 'TAP TO UNMUTE';
-      stateBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-amber-500 text-slate-950 border border-amber-300 animate-pulse';
+      stateBadge.className = 'px-3 py-1 rounded-full text-xs sm:text-sm font-mono font-black bg-amber-400 text-slate-950 border border-amber-200 animate-pulse';
     }
     if (hintEl) {
-      hintEl.textContent = 'Browser blocked autoplay audio before tap. Click "Tap to Unmute Loud Siren" to sound the guardian alarm.';
+      hintEl.className = 'text-xs sm:text-sm font-bold text-amber-100 leading-relaxed';
+      hintEl.textContent = isTrackMode
+        ? 'Mobile browser suspended autoplay audio. Tap the bright yellow button below right now to sound the loud Guardian SOS siren!'
+        : 'Browser blocked autoplay audio before tap. Tap "TAP TO UNMUTE LOUD SIREN" to sound the guardian alarm.';
     }
-    btnUnmute?.classList.remove('hidden');
+    if (btnUnmute) {
+      btnUnmute.textContent = '🔊 TAP TO UNMUTE LOUD SIREN';
+      btnUnmute.className = 'w-full sm:w-auto min-h-[48px] px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black tracking-wide transition shadow-xl shadow-amber-500/30 animate-pulse';
+    }
     btnAck?.classList.remove('hidden');
   } else {
     banner.className = 'rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-gradient-to-r from-rose-700/95 via-red-700/95 to-rose-800/95 border border-rose-300/70 shadow-2xl shadow-rose-950/60';
@@ -130,6 +152,7 @@ function renderGuardianAlarmBanner(alarm) {
       stateBadge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-white text-rose-800 border border-rose-200 animate-pulse';
     }
     if (hintEl) {
+      hintEl.className = 'text-xs text-rose-100/90';
       hintEl.textContent = 'Guardian loud siren alarm & vibration active! Click Acknowledge & Mute Siren once you have seen the alert.';
     }
     btnUnmute?.classList.add('hidden');
@@ -596,16 +619,37 @@ function updateNtfySubscribeLink(rawTopic) {
   const topic = sanitizeNtfyTopicInput(rawTopic);
   state.ntfyTopic = topic;
   const link = $('ntfy-subscribe-link');
-  if (!link) return;
-  if (/^[A-Za-z0-9_-]{1,64}$/.test(topic)) {
-    const url = `https://ntfy.sh/${encodeURIComponent(topic)}`;
-    link.href = url;
-    link.textContent = `Subscribe: ${url}`;
-    link.classList.remove('hidden');
-  } else {
-    link.href = 'https://ntfy.sh/';
-    link.classList.add('hidden');
+  const apkLinkRow = $('guardian-apk-link-row');
+  const isValid = /^[A-Za-z0-9_-]{1,64}$/.test(topic);
+  if (link) {
+    if (isValid) {
+      const url = `https://ntfy.sh/${encodeURIComponent(topic)}`;
+      link.href = url;
+      link.textContent = `Subscribe: ${url}`;
+      link.classList.remove('hidden');
+    } else {
+      link.href = 'https://ntfy.sh/';
+      link.classList.add('hidden');
+    }
   }
+  if (apkLinkRow) {
+    apkLinkRow.classList.toggle('hidden', !isValid);
+  }
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  ta.remove();
 }
 
 function setTickState(tickEl, isSaved) {
@@ -1132,6 +1176,21 @@ function startPublicTracking(trackToken) {
   if (!trackToken) return;
   state.token = trackToken;
   state.guardianMonitorActive = !isCovertLockVisible();
+  if (typeof window.ResQnetBridge?.enableGuardianMonitor === 'function') {
+    const paramTopic = sanitizeNtfyTopicInput(new URLSearchParams(window.location.search).get('guardian_topic') || '');
+    const knownTopic = /^[A-Za-z0-9_-]{1,64}$/.test(paramTopic)
+      ? paramTopic
+      : /^[A-Za-z0-9_-]{1,64}$/.test(state.ntfyTopic || '')
+        ? state.ntfyTopic
+        : '';
+    try {
+      window.ResQnetBridge.enableGuardianMonitor(knownTopic, trackToken);
+      state.guardianMonitorArmed = true;
+    } catch (_) {}
+  }
+  if (typeof window.ResQnetBridge?.stopGuardianSiren === 'function') {
+    $('btn-stop-phone-siren')?.classList.remove('hidden');
+  }
   if (state.trackPollTimer) {
     clearInterval(state.trackPollTimer);
     state.trackPollTimer = null;
@@ -1761,11 +1820,55 @@ function bindEvents() {
   });
 
   // Guardian Siren & Notification Controls
+  const handleStopPhoneSiren = (btn) => {
+    if (typeof window.ResQnetBridge?.stopGuardianSiren === 'function') {
+      try {
+        window.ResQnetBridge.stopGuardianSiren();
+      } catch (_) {}
+    }
+    sirenAlarm.acknowledge();
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = 'Phone Siren Stopped ✓';
+      setTimeout(() => {
+        btn.textContent = orig;
+      }, 2500);
+    }
+  };
   $('btn-unmute-siren')?.addEventListener('click', async () => {
     await sirenAlarm.resumeFromGesture();
   });
   $('btn-acknowledge-alarm')?.addEventListener('click', () => {
     sirenAlarm.acknowledge();
+    if (typeof window.ResQnetBridge?.stopGuardianSiren === 'function') {
+      try {
+        window.ResQnetBridge.stopGuardianSiren();
+      } catch (_) {}
+    }
+  });
+  $('btn-stop-phone-siren')?.addEventListener('click', () => {
+    handleStopPhoneSiren($('btn-stop-phone-siren'));
+  });
+  $('btn-stop-phone-siren-banner')?.addEventListener('click', () => {
+    handleStopPhoneSiren($('btn-stop-phone-siren-banner'));
+  });
+  $('btn-copy-guardian-apk-link')?.addEventListener('click', async () => {
+    const btn = $('btn-copy-guardian-apk-link');
+    const topic = sanitizeNtfyTopicInput($('input-ntfy-topic')?.value || state.ntfyTopic || '');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(topic)) return;
+    const url = `https://resqnet-safety.vercel.app/?guardian_topic=${encodeURIComponent(topic)}`;
+    try {
+      await copyTextToClipboard(url);
+      if (btn) {
+        const orig = btn.textContent;
+        btn.textContent = 'APK Link Copied ✓';
+        setTimeout(() => {
+          btn.textContent = orig;
+        }, 2000);
+      }
+    } catch (_) {
+      window.prompt('Copy Guardian APK Alert Link:', url);
+    }
   });
   $('btn-test-siren')?.addEventListener('click', async () => {
     if (isCovertLockVisible()) return;
@@ -1809,18 +1912,7 @@ function bindEvents() {
       ? `${window.location.origin}/?track=${encodeURIComponent(token)}`
       : window.location.href;
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(url);
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = url;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
+      await copyTextToClipboard(url);
       if (btn) {
         const orig = btn.textContent;
         btn.textContent = 'Track Link Copied ✓';
@@ -2365,6 +2457,64 @@ function init3DScrollAndAccount() {
   });
 }
 
+function initGuardianBridgeParams() {
+  const params = new URLSearchParams(window.location.search);
+  const rawGuardianTopic = params.get('guardian_topic');
+  if (!rawGuardianTopic) return;
+
+  const topic = sanitizeNtfyTopicInput(rawGuardianTopic);
+  const isValid = /^[A-Za-z0-9_-]{1,64}$/.test(topic);
+  const banner = $('guardian-topic-arm-banner');
+  const badge = $('guardian-topic-arm-badge');
+  const topicEl = $('guardian-topic-arm-topic');
+  const textEl = $('guardian-topic-arm-text');
+  const apkLink = $('guardian-topic-apk-link');
+  const btnStop = $('btn-stop-phone-siren-banner');
+  if (!banner) return;
+
+  banner.classList.remove('hidden');
+
+  if (!isValid) {
+    banner.className = 'mb-6 glass-card rounded-3xl p-4 sm:p-5 border border-amber-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+    if (badge) {
+      badge.textContent = 'INVALID GUARDIAN TOPIC';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-amber-500/25 text-amber-200 border border-amber-400/45';
+    }
+    if (textEl) textEl.textContent = 'The guardian_topic link parameter is invalid. Ask the sender for a valid ntfy.sh topic link.';
+    return;
+  }
+
+  if (topicEl) topicEl.textContent = `Topic: ${topic}`;
+
+  if (typeof window.ResQnetBridge?.enableGuardianMonitor === 'function') {
+    try {
+      window.ResQnetBridge.enableGuardianMonitor(topic, '');
+      state.guardianMonitorArmed = true;
+    } catch (_) {}
+    banner.className = 'mb-6 glass-card rounded-3xl p-4 sm:p-5 border border-emerald-400/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+    if (badge) {
+      badge.textContent = '24x7 BACKGROUND SIREN ARMED';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-emerald-500/25 text-emerald-200 border border-emerald-400/45';
+    }
+    if (textEl) {
+      textEl.textContent = `Guardian 24x7 Background Siren Armed for topic: ${topic}. This phone will sound a loud siren even when the screen is off.`;
+    }
+    if (typeof window.ResQnetBridge?.stopGuardianSiren === 'function') {
+      btnStop?.classList.remove('hidden');
+    }
+  } else {
+    banner.className = 'mb-6 glass-card rounded-3xl p-4 sm:p-5 border border-amber-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4';
+    if (badge) {
+      badge.textContent = 'RESQNET.APK REQUIRED FOR SCREEN-OFF SIREN';
+      badge.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-amber-500/25 text-amber-200 border border-amber-400/45';
+    }
+    if (textEl) {
+      textEl.textContent = `Opened in a normal browser for topic "${topic}". Installing ResQnet.apk on this guardian phone enables 24x7 screen-off background siren alerts — then re-open this link inside ResQnet.apk.`;
+    }
+    apkLink?.classList.remove('hidden');
+  }
+}
+
 // Boot
 updateLockClocks();
 setInterval(updateLockClocks, 15000);
@@ -2373,6 +2523,7 @@ restoreSavedPermissions();
 bindEvents();
 init3DScrollAndAccount();
 initPwaAndInstallModal();
+initGuardianBridgeParams();
 
 const trackToken = new URLSearchParams(window.location.search).get('track');
 const initialHash = window.location.hash.replace('#', '');
