@@ -3,7 +3,8 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createEscalationEngine } from './escalationEngine.js';
-import { deliverExternalNotifications, formatE164, isValidNtfyTopic, normalizeNtfyTopic } from './ghostDispatch.js';
+import { deliverExternalNotifications, formatE164, isValidNtfyTopic, normalizeNtfyTopic, resolvePublicBaseUrl } from './ghostDispatch.js';
+import { parseBleWitnessPayload } from './bleWitness.js';
 import { createSafePlacesLookup, lookupSafePlaces } from './safePlaces.js';
 import authRouter from './auth.js';
 import { getSupabaseAdmin, isSupabaseConfigured, requireAuth, requireOwnedSession, requireSseTicket } from './supabase.js';
@@ -256,6 +257,110 @@ export function createApp(options = {}) {
     }
   }
 
+  async function ensureSessionHydrated(token, { userId, publicBaseUrl, tokenPrefix } = {}) {
+    if (useMemoryStore) return null;
+    if (token && engine.hasSession(token)) return null;
+
+    const db = getSupabaseAdmin();
+    let query = db
+      .from('sos_sessions')
+      .select('id, token, user_id, status, tier, source, latitude, longitude, accuracy_m, last_heartbeat_at, next_deadline_at, created_at, updated_at, ended_at');
+
+    if (token) {
+      query = query.eq('token', token);
+    } else if (tokenPrefix) {
+      query = query.like('token', `${tokenPrefix}%`).order('created_at', { ascending: false }).limit(1);
+    } else {
+      return null;
+    }
+
+    if (userId) {
+      query = query.eq('user_id', userId);
+    }
+
+    const { data: sessionRow, error: sessionErr } = await query.maybeSingle();
+    if (sessionErr) throw sessionErr;
+    if (!sessionRow) return null;
+    if (engine.hasSession(sessionRow.token)) return sessionRow;
+
+    const ownerId = sessionRow.user_id || userId || null;
+    const [contacts, profileCfg, eventsRes] = await Promise.all([
+      ownerId ? readUserContacts(ownerId).catch(() => ({ circle1: [], circle2: [], additional: [], securityWebhook: '' })) : Promise.resolve(null),
+      ownerId ? readUserProfileConfig(ownerId).catch(() => ({})) : Promise.resolve({}),
+      sessionRow.id
+        ? Promise.resolve(
+            db
+              .from('sos_events')
+              .select('event_type, payload, created_at')
+              .eq('session_id', sessionRow.id)
+              .order('created_at', { ascending: true })
+              .limit(100)
+          ).catch(() => ({ data: [], error: null }))
+        : Promise.resolve({ data: [], error: null })
+    ]);
+
+    const events = Array.isArray(eventsRes?.data) ? eventsRes.data : [];
+    let ntfyTopic = profileCfg?.ntfyTopic;
+    let initialLocation = null;
+    const locationHistory = [];
+    const timeline = [];
+
+    for (const ev of events) {
+      if (ev.event_type === 'SOS_ARMED' && ev.payload?.ntfyTopic) {
+        ntfyTopic = ev.payload.ntfyTopic;
+      }
+      const evLoc = ev.payload?.location;
+      if (evLoc && Number.isFinite(Number(evLoc.lat)) && Number.isFinite(Number(evLoc.lng))) {
+        const norm = {
+          lat: Number(evLoc.lat),
+          lng: Number(evLoc.lng),
+          accuracy: evLoc.accuracy != null && Number.isFinite(Number(evLoc.accuracy)) ? Number(evLoc.accuracy) : null
+        };
+        if (!initialLocation) initialLocation = norm;
+        locationHistory.push({ ...norm, recordedAt: ev.created_at });
+      }
+      timeline.push({
+        timestamp: ev.created_at,
+        event: ev.event_type,
+        tier: sessionRow.tier,
+        detail: ev.payload?.reason || ''
+      });
+    }
+
+    const dbLoc =
+      sessionRow.latitude != null &&
+      sessionRow.longitude != null &&
+      Number.isFinite(Number(sessionRow.latitude)) &&
+      Number.isFinite(Number(sessionRow.longitude))
+        ? {
+            lat: Number(sessionRow.latitude),
+            lng: Number(sessionRow.longitude),
+            accuracy: sessionRow.accuracy_m != null && Number.isFinite(Number(sessionRow.accuracy_m)) ? Number(sessionRow.accuracy_m) : null
+          }
+        : null;
+
+    engine.hydrateSession({
+      token: sessionRow.token,
+      userId: ownerId,
+      publicBaseUrl,
+      contacts,
+      ntfyTopic,
+      tier: sessionRow.status === 'CLOSED' ? 'DISARMED' : sessionRow.tier,
+      source: sessionRow.source,
+      initialLocation: initialLocation || dbLoc,
+      location: dbLoc || initialLocation,
+      currentLocation: dbLoc || (locationHistory.length ? locationHistory.at(-1) : initialLocation),
+      locationHistory: locationHistory.slice(-50),
+      createdAt: sessionRow.created_at,
+      updatedAt: sessionRow.updated_at,
+      lastHeartbeatAt: sessionRow.last_heartbeat_at || sessionRow.updated_at || sessionRow.created_at,
+      nextDeadlineAt: sessionRow.next_deadline_at,
+      timeline
+    });
+
+    return sessionRow;
+  }
+
   app.get('/api/config', async (req, res, next) => {
     try {
       const config = engine.getConfig();
@@ -395,9 +500,11 @@ export function createApp(options = {}) {
         if (profileCfg.ntfyTopic) ntfyTopic = profileCfg.ntfyTopic;
       }
 
+      const publicBaseUrl = resolvePublicBaseUrl({ req });
       const result = engine.armSession({
         ...body,
         contacts,
+        publicBaseUrl,
         ...(ntfyTopic ? { ntfyTopic } : {})
       });
       await flushPendingDispatches();
@@ -456,17 +563,41 @@ export function createApp(options = {}) {
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
+      await ensureSessionHydrated(token, { userId: req.user?.id });
       const result = engine.recordStream(token, { iv, ciphertext, threatScore, signals });
-      if (!useMemoryStore) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; const {error}=await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'ENCRYPTED_LOCATION_STREAM',payload:{iv,ciphertext,threatScore,signals}}); if(error) throw error; }
+      if (!useMemoryStore) {
+        const now = new Date();
+        const interval = Number(process.env.HEARTBEAT_INTERVAL_MS || 15000);
+        const row = await getSupabaseAdmin()
+          .from('sos_sessions')
+          .update({
+            last_heartbeat_at: now.toISOString(),
+            next_deadline_at: new Date(now.getTime() + interval * 2).toISOString(),
+            updated_at: now.toISOString()
+          })
+          .eq('token', token)
+          .eq('user_id', req.user.id)
+          .select('id')
+          .single();
+        if (row.error) throw row.error;
+        const { error } = await getSupabaseAdmin().from('sos_events').insert({
+          user_id: req.user.id,
+          session_id: row.data.id,
+          event_type: 'ENCRYPTED_LOCATION_STREAM',
+          payload: { iv, ciphertext, threatScore, signals }
+        });
+        if (error) throw error;
+      }
       res.json(result);
     } catch (err) {
       next(err);
     }
   });
 
-  app.get('/api/events/:token', requireSseTicket, requireOwnedSession, (req, res, next) => {
+  app.get('/api/events/:token', requireSseTicket, requireOwnedSession, async (req, res, next) => {
     try {
       const { token } = req.params;
+      await ensureSessionHydrated(token, { userId: req.user?.id });
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
@@ -499,6 +630,7 @@ export function createApp(options = {}) {
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
+      await ensureSessionHydrated(token, { userId: req.user?.id });
       const result = engine.recordHeartbeat(token, { location });
       if (!useMemoryStore) {
         const now = new Date();
@@ -550,8 +682,29 @@ export function createApp(options = {}) {
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
-      const result = engine.simulateHeartbeatLoss(token, missedCount);
+      const publicBaseUrl = resolvePublicBaseUrl({ req });
+      await ensureSessionHydrated(token, { userId: req.user?.id, publicBaseUrl });
+      const result = engine.simulateHeartbeatLoss(token, missedCount, { publicBaseUrl });
       await flushPendingDispatches();
+      if (!useMemoryStore) {
+        const { data: updatedRow, error: updateErr } = await getSupabaseAdmin()
+          .from('sos_sessions')
+          .update({ tier: result.tier, updated_at: new Date().toISOString() })
+          .eq('token', token)
+          .eq('user_id', req.user.id)
+          .select('id')
+          .maybeSingle();
+        if (updateErr) throw updateErr;
+        if (updatedRow?.id) {
+          const { error: eventErr } = await getSupabaseAdmin().from('sos_events').insert({
+            user_id: req.user.id,
+            session_id: updatedRow.id,
+            event_type: 'HEARTBEAT_LOSS_SIMULATED',
+            payload: { missedHeartbeats: result.missedHeartbeats, tier: result.tier }
+          });
+          if (eventErr) throw eventErr;
+        }
+      }
       res.json(result);
     } catch (err) {
       next(err);
@@ -560,8 +713,65 @@ export function createApp(options = {}) {
 
   app.post('/api/ble-witness', async (req, res, next) => {
     try {
-      const result = engine.processBleWitness(req.body || {});
+      const publicBaseUrl = resolvePublicBaseUrl({ req });
+      const body = req.body || {};
+      let hydratedRow = null;
+      if (!useMemoryStore) {
+        let tokenPrefix = null;
+        if (!body.token) {
+          try {
+            tokenPrefix = parseBleWitnessPayload(body).victimTokenHash;
+          } catch {
+            // Let engine.processBleWitness throw the canonical 400 validation error
+          }
+        }
+        hydratedRow = await ensureSessionHydrated(body.token || null, {
+          userId: req.user?.id,
+          publicBaseUrl,
+          tokenPrefix
+        });
+      }
+      const result = engine.processBleWitness(body, { publicBaseUrl });
       await flushPendingDispatches();
+      if (!useMemoryStore) {
+        const db = getSupabaseAdmin();
+        const ownerId = hydratedRow?.user_id || req.user?.id;
+        if (hydratedRow?.id) {
+          const { error: updateErr } = await db
+            .from('sos_sessions')
+            .update({ tier: result.tier, updated_at: new Date().toISOString() })
+            .eq('id', hydratedRow.id);
+          if (updateErr) throw updateErr;
+          const { error: eventErr } = await db.from('sos_events').insert({
+            user_id: ownerId,
+            session_id: hydratedRow.id,
+            event_type: 'BLE_WITNESS_RELAY',
+            payload: { witness: result.witness, tier: result.tier }
+          });
+          if (eventErr) throw eventErr;
+        } else if (ownerId) {
+          const { data: createdRow, error: insertErr } = await db
+            .from('sos_sessions')
+            .insert({
+              token: result.token,
+              user_id: ownerId,
+              tier: result.tier,
+              source: 'ble_witness',
+              last_heartbeat_at: new Date().toISOString(),
+              next_deadline_at: new Date(Date.now() + Number(process.env.HEARTBEAT_INTERVAL_MS || 15000) * 2).toISOString()
+            })
+            .select('id')
+            .single();
+          if (insertErr) throw insertErr;
+          const { error: eventErr } = await db.from('sos_events').insert({
+            user_id: ownerId,
+            session_id: createdRow.id,
+            event_type: 'BLE_WITNESS_RELAY',
+            payload: { witness: result.witness, tier: result.tier }
+          });
+          if (eventErr) throw eventErr;
+        }
+      }
       res.json(result);
     } catch (err) {
       next(err);
@@ -574,7 +784,9 @@ export function createApp(options = {}) {
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
-      const result = engine.escalateSession(token, { tier, reason });
+      const publicBaseUrl = resolvePublicBaseUrl({ req });
+      await ensureSessionHydrated(token, { userId: req.user?.id, publicBaseUrl });
+      const result = engine.escalateSession(token, { tier, reason, publicBaseUrl });
       await flushPendingDispatches();
       if (!useMemoryStore) { const row=await getSupabaseAdmin().from('sos_sessions').select('id').eq('token',token).eq('user_id',req.user.id).single(); if(row.error) throw row.error; await getSupabaseAdmin().from('sos_events').insert({user_id:req.user.id,session_id:row.data.id,event_type:'SOS_ESCALATED',payload:{tier:result.tier,reason}}); }
       if (!useMemoryStore) await getSupabaseAdmin().from('sos_sessions').update({tier:result.tier,updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
@@ -584,13 +796,28 @@ export function createApp(options = {}) {
     }
   });
 
-  app.post('/api/checkin', requireOwnedSession, (req, res, next) => {
+  app.post('/api/checkin', requireOwnedSession, async (req, res, next) => {
     try {
       const { token, template, message } = req.body || {};
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
-      res.json(engine.disguisedCheckIn(token, { template, message }));
+      await ensureSessionHydrated(token, { userId: req.user?.id });
+      const result = engine.disguisedCheckIn(token, { template, message });
+      if (!useMemoryStore) {
+        const row = await getSupabaseAdmin().from('sos_sessions').select('id').eq('token', token).eq('user_id', req.user.id).maybeSingle();
+        if (row.error) throw row.error;
+        if (row.data?.id) {
+          const { error } = await getSupabaseAdmin().from('sos_events').insert({
+            user_id: req.user.id,
+            session_id: row.data.id,
+            event_type: 'DISGUISED_CHECKIN',
+            payload: { checkIn: result.checkIn }
+          });
+          if (error) throw error;
+        }
+      }
+      res.json(result);
     } catch (err) {
       next(err);
     }
@@ -602,7 +829,9 @@ export function createApp(options = {}) {
       if (!token) {
         return res.status(400).json({ ok: false, error: 'Missing required field "token"' });
       }
-      const result = engine.disarmSession(token, { reason });
+      const publicBaseUrl = resolvePublicBaseUrl({ req });
+      await ensureSessionHydrated(token, { userId: req.user?.id, publicBaseUrl });
+      const result = engine.disarmSession(token, { reason, publicBaseUrl });
       await flushPendingDispatches();
       if (!useMemoryStore) await getSupabaseAdmin().from('sos_sessions').update({status:'CLOSED',tier:result.tier,ended_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('token',token).eq('user_id',req.user.id);
       res.json(result);
@@ -716,8 +945,9 @@ export function createApp(options = {}) {
     }
   });
 
-  app.get('/api/logs/:token', requireOwnedSession, (req, res, next) => {
+  app.get('/api/logs/:token', requireOwnedSession, async (req, res, next) => {
     try {
+      await ensureSessionHydrated(req.params.token, { userId: req.user?.id });
       res.json(engine.getSessionLogs(req.params.token));
     } catch (err) {
       next(err);

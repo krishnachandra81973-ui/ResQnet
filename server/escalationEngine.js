@@ -23,7 +23,7 @@ export function createEscalationEngine(options = {}) {
     wakePhrase: 'Check the blue notebook',
     heartbeatIntervalMs: defaultHeartbeatMs,
     calmDowngradeMs: defaultCalmMs,
-    publicBaseUrl: String(options.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, ''),
+    publicBaseUrl: options.publicBaseUrl ? String(options.publicBaseUrl).replace(/\/+$/, '') : '',
     ntfyTopic: '',
     contacts: {
       circle1: [],
@@ -50,6 +50,7 @@ export function createEscalationEngine(options = {}) {
   function sessionConfig(session) {
     return {
       ...config,
+      publicBaseUrl: session.publicBaseUrl || config.publicBaseUrl,
       ntfyTopic: session.ntfyTopic ?? config.ntfyTopic,
       contacts: session.contacts || { circle1: [], circle2: [], additional: [], securityWebhook: '' }
     };
@@ -71,7 +72,13 @@ export function createEscalationEngine(options = {}) {
   }
 
   function dispatch(session, tier, context = {}) {
-    const created = dispatchForTier(session, sessionConfig(session), tier, context);
+    const cfg = sessionConfig(session);
+    if (context.publicBaseUrl) {
+      const normalized = String(context.publicBaseUrl).replace(/\/+$/, '');
+      cfg.publicBaseUrl = normalized;
+      if (!session.publicBaseUrl) session.publicBaseUrl = normalized;
+    }
+    const created = dispatchForTier(session, cfg, tier, context);
     if (created.length) {
       try {
         const res = onDispatch(created, session);
@@ -260,7 +267,8 @@ export function createEscalationEngine(options = {}) {
     location = null,
     contacts = null,
     wakePhrase = null,
-    ntfyTopic = undefined
+    ntfyTopic = undefined,
+    publicBaseUrl = ''
   } = {}) {
     if (!VALID_SOURCES.has(source)) {
       const err = new Error(`Invalid source "${source}". Expected one of: wake_phrase, passive_fusion, ble_witness`);
@@ -296,6 +304,7 @@ export function createEscalationEngine(options = {}) {
     const normalizedLocation = normalizeLocation(location);
     const session = {
       token,
+      publicBaseUrl: publicBaseUrl ? String(publicBaseUrl).replace(/\/+$/, '') : '',
       contacts: sessionContacts,
       ntfyTopic: sessionNtfyTopic,
       tier: TIERS.TIER_1_SILENT_WATCH,
@@ -442,14 +451,16 @@ export function createEscalationEngine(options = {}) {
     };
   }
 
-  function simulateHeartbeatLoss(token, missedCount = 2) {
+  function simulateHeartbeatLoss(token, missedCount = 2, options = {}) {
     const session = requireSession(token);
     const count = Math.max(1, Number(missedCount) || 2);
     session.missedHeartbeats = count;
     addTimeline(session, 'HEARTBEAT_LOSS_SIMULATED', `Simulated ${count} missed heartbeats`);
 
     if (count >= 2 && session.tier === TIERS.TIER_1_SILENT_WATCH) {
-      transitionToTier2(session, 'HEARTBEAT_LOST_2X');
+      transitionToTier2(session, 'HEARTBEAT_LOST_2X', {
+        ...(options.publicBaseUrl ? { publicBaseUrl: options.publicBaseUrl } : {})
+      });
     } else {
       saveStore();
     }
@@ -462,7 +473,7 @@ export function createEscalationEngine(options = {}) {
     };
   }
 
-  function processBleWitness(body = {}) {
+  function processBleWitness(body = {}, options = {}) {
     let parsed;
     try {
       parsed = parseBleWitnessPayload(body);
@@ -488,7 +499,8 @@ export function createEscalationEngine(options = {}) {
         source: 'ble_witness',
         threatScore: parsed.threatScore,
         signals: parsed.signals,
-        token: parsed.token || undefined
+        token: parsed.token || undefined,
+        ...(options.publicBaseUrl ? { publicBaseUrl: options.publicBaseUrl } : {})
       });
       session = sessions.get(armed.token);
     }
@@ -503,7 +515,8 @@ export function createEscalationEngine(options = {}) {
 
     transitionToTier2(session, 'BLE_WITNESS_OFFLINE_RELAY', {
       witnessGps: parsed.witnessGps,
-      witnessId: parsed.witnessId
+      witnessId: parsed.witnessId,
+      ...(options.publicBaseUrl ? { publicBaseUrl: options.publicBaseUrl } : {})
     });
 
     broadcastSse(session.token, 'ble_witness', {
@@ -521,16 +534,21 @@ export function createEscalationEngine(options = {}) {
     };
   }
 
-  function escalateSession(token, { tier = TIERS.TIER_3_CRITICAL, reason = 'MANUAL_GUARDIAN_ESCALATION' } = {}) {
+  function escalateSession(token, { tier = TIERS.TIER_3_CRITICAL, reason = 'MANUAL_GUARDIAN_ESCALATION', publicBaseUrl } = {}) {
     const session = requireSession(token);
     const targetTier = tier === TIERS.TIER_2_ACTIVE_ESCALATION ? TIERS.TIER_2_ACTIVE_ESCALATION : TIERS.TIER_3_CRITICAL;
 
     if (targetTier === TIERS.TIER_2_ACTIVE_ESCALATION) {
-      transitionToTier2(session, reason);
+      transitionToTier2(session, reason, {
+        ...(publicBaseUrl ? { publicBaseUrl } : {})
+      });
     } else {
       session.tier = TIERS.TIER_3_CRITICAL;
       addTimeline(session, 'ESCALATED_TIER_3', reason);
-      const dispatches = dispatch(session, TIERS.TIER_3_CRITICAL, { reason });
+      const dispatches = dispatch(session, TIERS.TIER_3_CRITICAL, {
+        reason,
+        ...(publicBaseUrl ? { publicBaseUrl } : {})
+      });
       const entry = timers.get(session.token);
       if (entry?.calmTimer) {
         clearTimeout(entry.calmTimer);
@@ -585,11 +603,14 @@ export function createEscalationEngine(options = {}) {
     };
   }
 
-  function disarmSession(token, { reason = 'SAFE_DISARM' } = {}) {
+  function disarmSession(token, { reason = 'SAFE_DISARM', publicBaseUrl } = {}) {
     const session = requireSession(token);
     session.tier = TIERS.DISARMED;
     addTimeline(session, 'DISARMED', reason);
-    const dispatches = dispatch(session, TIERS.DISARMED, { reason });
+    const dispatches = dispatch(session, TIERS.DISARMED, {
+      reason,
+      ...(publicBaseUrl ? { publicBaseUrl } : {})
+    });
     clearSessionTimers(token);
     saveStore();
 
@@ -675,6 +696,67 @@ export function createEscalationEngine(options = {}) {
     return Array.from(sessions.values()).map(serializeSession);
   }
 
+  function hasSession(token) {
+    return sessions.has(token);
+  }
+
+  function hydrateSession(sessionData = {}) {
+    if (!sessionData || !sessionData.token) {
+      throw new Error('hydrateSession requires a session token');
+    }
+    if (sessions.has(sessionData.token)) {
+      const existing = sessions.get(sessionData.token);
+      if (sessionData.publicBaseUrl && !existing.publicBaseUrl) {
+        existing.publicBaseUrl = String(sessionData.publicBaseUrl).replace(/\/+$/, '');
+      }
+      return existing;
+    }
+
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const rawContacts = sessionData.contacts ? structuredClone(sessionData.contacts) : structuredClone(config.contacts);
+    const sessionContacts = {
+      circle1: Array.isArray(rawContacts.circle1) ? rawContacts.circle1 : [],
+      circle2: Array.isArray(rawContacts.circle2) ? rawContacts.circle2 : [],
+      additional: Array.isArray(rawContacts.additional) ? rawContacts.additional : [],
+      securityWebhook: typeof rawContacts.securityWebhook === 'string' ? rawContacts.securityWebhook : ''
+    };
+    const sanitizedNtfy = normalizeNtfyTopic(sessionData.ntfyTopic ?? config.ntfyTopic);
+    const sessionNtfyTopic = sanitizedNtfy && isValidNtfyTopic(sanitizedNtfy) ? sanitizedNtfy : '';
+
+    const initialLoc = normalizeLocation(sessionData.initialLocation ?? sessionData.location);
+    const currentLoc = normalizeLocation(sessionData.currentLocation ?? sessionData.location ?? initialLoc);
+
+    const session = {
+      token: sessionData.token,
+      userId: sessionData.userId || null,
+      publicBaseUrl: sessionData.publicBaseUrl ? String(sessionData.publicBaseUrl).replace(/\/+$/, '') : '',
+      contacts: sessionContacts,
+      ntfyTopic: sessionNtfyTopic,
+      tier: sessionData.tier || TIERS.TIER_1_SILENT_WATCH,
+      source: VALID_SOURCES.has(sessionData.source) ? sessionData.source : 'passive_fusion',
+      initialLocation: initialLoc,
+      location: currentLoc,
+      currentLocation: currentLoc,
+      locationHistory: Array.isArray(sessionData.locationHistory) ? sessionData.locationHistory : (currentLoc ? [{ ...currentLoc, recordedAt: sessionData.updatedAt || nowIso }] : []),
+      createdAt: sessionData.createdAt || nowIso,
+      updatedAt: sessionData.updatedAt || nowIso,
+      lastHeartbeatAt: sessionData.lastHeartbeatAt ? new Date(sessionData.lastHeartbeatAt).getTime() : now,
+      nextDeadlineAt: sessionData.nextDeadlineAt ? new Date(sessionData.nextDeadlineAt).getTime() : (now + defaultHeartbeatMs * 2),
+      missedHeartbeats: Number(sessionData.missedHeartbeats) || 0,
+      lastThreatScore: Number(sessionData.lastThreatScore) || 80,
+      signals: Array.isArray(sessionData.signals) ? sessionData.signals : [],
+      timeline: Array.isArray(sessionData.timeline) ? sessionData.timeline : [],
+      streams: Array.isArray(sessionData.streams) ? sessionData.streams : [],
+      bleWitnesses: Array.isArray(sessionData.bleWitnesses) ? sessionData.bleWitnesses : [],
+      checkIns: Array.isArray(sessionData.checkIns) ? sessionData.checkIns : [],
+      dispatches: Array.isArray(sessionData.dispatches) ? sessionData.dispatches : []
+    };
+
+    sessions.set(session.token, session);
+    return session;
+  }
+
   function shutdown() {
     for (const token of timers.keys()) {
       clearSessionTimers(token);
@@ -706,6 +788,8 @@ export function createEscalationEngine(options = {}) {
     getSessionLogs,
     getSessionSnapshot,
     listSessions,
+    hasSession,
+    hydrateSession,
     flushPendingDispatches,
     awaitPendingDispatches: flushPendingDispatches,
     shutdown

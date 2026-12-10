@@ -8,6 +8,50 @@ import crypto from 'node:crypto';
 
 const NATIVE_FETCH = globalThis.fetch;
 
+function normalizeBaseUrl(raw) {
+  if (raw == null) return '';
+  let val = String(raw).trim();
+  if (!val) return '';
+  if (!/^https?:\/\//i.test(val)) {
+    val = `https://${val}`;
+  }
+  return val.replace(/\/+$/, '');
+}
+
+function firstHeaderValue(val) {
+  if (Array.isArray(val)) val = val[0];
+  if (typeof val !== 'string') return '';
+  return val.split(',')[0].trim();
+}
+
+export function resolvePublicBaseUrl({ explicitUrl, req, headers } = {}) {
+  const envBase = normalizeBaseUrl(process.env.PUBLIC_BASE_URL);
+  if (envBase) return envBase;
+
+  const normalizedExplicit = normalizeBaseUrl(explicitUrl);
+  if (normalizedExplicit) return normalizedExplicit;
+
+  const hdrs = headers || req?.headers;
+  if (hdrs && typeof hdrs === 'object') {
+    const fwdHost = firstHeaderValue(hdrs['x-forwarded-host']);
+    const host = fwdHost || firstHeaderValue(hdrs.host);
+    if (host) {
+      const fwdProto = firstHeaderValue(hdrs['x-forwarded-proto']);
+      const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host);
+      const proto = fwdProto || (isLocal ? 'http' : 'https');
+      return `${proto}://${host}`.replace(/\/+$/, '');
+    }
+  }
+
+  const vercelProd = normalizeBaseUrl(process.env.VERCEL_PROJECT_PRODUCTION_URL);
+  if (vercelProd) return vercelProd;
+
+  const vercelUrl = normalizeBaseUrl(process.env.VERCEL_URL);
+  if (vercelUrl) return vercelUrl;
+
+  return 'http://localhost:3000';
+}
+
 export function normalizeNtfyTopic(raw) {
   if (raw == null) return '';
   let val = String(raw).trim();
@@ -191,7 +235,11 @@ export function dispatchForTier(session, config, tier, context = {}) {
   const rawNtfy = normalizeNtfyTopic(config?.ntfyTopic);
   const ntfyTopic = rawNtfy && isValidNtfyTopic(rawNtfy) ? rawNtfy : '';
 
-  const baseUrl = String(config?.publicBaseUrl || process.env.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const baseUrl = resolvePublicBaseUrl({
+    explicitUrl: context.publicBaseUrl || config?.publicBaseUrl,
+    req: context.req,
+    headers: context.headers
+  });
   const dashboardUrl = `${baseUrl}/#guardian?token=${encodeURIComponent(session.token)}`;
   const trackUrl = `${baseUrl}/?track=${encodeURIComponent(session.token)}`;
   const loc = context.location || session.location || null;

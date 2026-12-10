@@ -9,7 +9,8 @@ import { createApp } from '../server/index.js';
 import {
   deliverExternalNotifications,
   dispatchForTier,
-  getDeliveryMode
+  getDeliveryMode,
+  resolvePublicBaseUrl
 } from '../server/ghostDispatch.js';
 import { createSafePlacesLookup } from '../server/safePlaces.js';
 import { getSupabaseAdmin } from '../server/supabase.js';
@@ -874,6 +875,338 @@ describe('ResQnet Backend API Lifecycle', () => {
     } finally {
       if (supaEngine) supaEngine.shutdown();
       if (supaServer) await new Promise((r) => supaServer.close(r));
+      globalThis.fetch = prevFetch;
+      if (prevAllowTestAuth === undefined) delete process.env.ALLOW_INSECURE_TEST_AUTH;
+      else process.env.ALLOW_INSECURE_TEST_AUTH = prevAllowTestAuth;
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevServiceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceKey;
+      if (prevAnonKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnonKey;
+    }
+  });
+
+  it('Bug 1: resolvePublicBaseUrl resolves PUBLIC_BASE_URL -> forwarded headers -> VERCEL_* -> localhost, and ntfy Click + SMS ?track= use live HTTPS URL', async () => {
+    const prevPublic = process.env.PUBLIC_BASE_URL;
+    const prevVercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    const prevVercelUrl = process.env.VERCEL_URL;
+
+    try {
+      delete process.env.PUBLIC_BASE_URL;
+      delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      delete process.env.VERCEL_URL;
+
+      // 1. Default fallback
+      assert.equal(resolvePublicBaseUrl(), 'http://localhost:3000');
+
+      // 2. VERCEL_URL fallback (without protocol)
+      process.env.VERCEL_URL = 'resqnet-preview.vercel.app';
+      assert.equal(resolvePublicBaseUrl(), 'https://resqnet-preview.vercel.app');
+
+      // 3. VERCEL_PROJECT_PRODUCTION_URL takes precedence over VERCEL_URL
+      process.env.VERCEL_PROJECT_PRODUCTION_URL = 'resqnet.vercel.app';
+      assert.equal(resolvePublicBaseUrl(), 'https://resqnet.vercel.app');
+
+      // 4. Request headers (x-forwarded-proto + x-forwarded-host) take precedence over VERCEL_*
+      assert.equal(
+        resolvePublicBaseUrl({
+          req: {
+            headers: {
+              'x-forwarded-proto': 'https',
+              'x-forwarded-host': 'guardian.resqnet.app'
+            }
+          }
+        }),
+        'https://guardian.resqnet.app'
+      );
+
+      // 5. PUBLIC_BASE_URL takes precedence over everything
+      process.env.PUBLIC_BASE_URL = 'https://override.resqnet.org/';
+      assert.equal(
+        resolvePublicBaseUrl({
+          req: { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'guardian.resqnet.app' } }
+        }),
+        'https://override.resqnet.org'
+      );
+
+      // 6. End-to-end /api/arm with x-forwarded-* headers and PUBLIC_BASE_URL unset
+      delete process.env.PUBLIC_BASE_URL;
+      const ntfyCalls = [];
+      const inst = await startTestServer({
+        storePath: null,
+        ntfyEnabled: true,
+        fetchImpl: async (url, init) => {
+          ntfyCalls.push({ url: String(url), headers: init?.headers || {}, body: init?.body });
+          return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+        }
+      });
+
+      try {
+        const armRes = await fetch(`${inst.baseUrl}/api/arm`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-forwarded-proto': 'https',
+            'x-forwarded-host': 'resqnet-live.vercel.app'
+          },
+          body: JSON.stringify({
+            source: 'wake_phrase',
+            ntfyTopic: 'resqnet-vercel-test',
+            contacts: {
+              circle1: [{ name: 'Guardian', phone: '+919876543210', sms: true }],
+              circle2: [],
+              additional: []
+            },
+            location: { lat: 28.6139, lng: 77.209 }
+          })
+        });
+        assert.equal(armRes.status, 200);
+        const armData = await armRes.json();
+        const expectedTrackUrl = `https://resqnet-live.vercel.app/?track=${encodeURIComponent(armData.token)}`;
+
+        assert.equal(ntfyCalls.length, 1);
+        assert.equal(ntfyCalls[0].headers.Click, expectedTrackUrl);
+
+        const logsRes = await api(inst.baseUrl, `/api/logs/${armData.token}`);
+        assert.equal(logsRes.status, 200);
+        const smsLog = logsRes.data.dispatches.find((d) => d.channel === 'sms');
+        assert.ok(smsLog, 'Expected SMS dispatch log');
+        assert.ok(smsLog.payload.message.includes(expectedTrackUrl), `Expected SMS message to include ${expectedTrackUrl}`);
+        assert.equal(smsLog.payload.trackUrl, expectedTrackUrl);
+      } finally {
+        inst.engine.shutdown();
+        await new Promise((r) => inst.server.close(r));
+      }
+    } finally {
+      if (prevPublic === undefined) delete process.env.PUBLIC_BASE_URL;
+      else process.env.PUBLIC_BASE_URL = prevPublic;
+      if (prevVercelProd === undefined) delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+      else process.env.VERCEL_PROJECT_PRODUCTION_URL = prevVercelProd;
+      if (prevVercelUrl === undefined) delete process.env.VERCEL_URL;
+      else process.env.VERCEL_URL = prevVercelUrl;
+    }
+  });
+
+  it('Bug 2: Serverless lambda hydrates missing session from Supabase sos_sessions for heartbeat, stream, simulate-heartbeat-loss, ble-witness, escalate, and disarm', async () => {
+    const prevAllowTestAuth = process.env.ALLOW_INSECURE_TEST_AUTH;
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevAnonKey = process.env.SUPABASE_ANON_KEY;
+    const prevFetch = globalThis.fetch;
+
+    const sessionToken = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+    const sessionState = {
+      id: 'supa-sess-uuid-1',
+      token: sessionToken,
+      user_id: 'user-123',
+      status: 'ACTIVE',
+      tier: 'TIER_1_SILENT_WATCH',
+      source: 'wake_phrase',
+      latitude: 28.6139,
+      longitude: 77.209,
+      accuracy_m: 12,
+      last_heartbeat_at: '2026-12-10T01:00:00.000Z',
+      next_deadline_at: '2026-12-10T01:00:30.000Z',
+      created_at: '2026-12-10T01:00:00.000Z',
+      updated_at: '2026-12-10T01:00:00.000Z',
+      ended_at: null
+    };
+    const recordedEvents = [];
+    const sessionPatches = [];
+
+    let lambdaBServer;
+    let lambdaBEngine;
+
+    try {
+      process.env.ALLOW_INSECURE_TEST_AUTH = 'false';
+      process.env.SUPABASE_URL = 'https://mock-supabase.local';
+      process.env.SUPABASE_SERVICE_ROLE_KEY = 'mock-service-role-key';
+      process.env.SUPABASE_ANON_KEY = 'mock-anon-key';
+
+      globalThis.fetch = async (url, init = {}) => {
+        const strUrl = String(url);
+        const method = (init.method || 'GET').toUpperCase();
+
+        if (strUrl === 'https://mock-supabase.local/auth/v1/user') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: 'user-123', phone: '+919876543210' })
+          };
+        }
+
+        if (strUrl.startsWith('https://mock-supabase.local/rest/v1/')) {
+          const body = init.body ? JSON.parse(init.body) : null;
+
+          if (strUrl.includes('/rest/v1/sos_sessions')) {
+            if (method === 'GET') {
+              return { ok: true, status: 200, text: async () => JSON.stringify([{ ...sessionState }]) };
+            }
+            if (method === 'PATCH') {
+              sessionPatches.push(body);
+              Object.assign(sessionState, body);
+              return { ok: true, status: 200, text: async () => JSON.stringify([{ ...sessionState }]) };
+            }
+          }
+
+          if (strUrl.includes('/rest/v1/sos_events')) {
+            if (method === 'POST') {
+              recordedEvents.push(body);
+              return { ok: true, status: 201, text: async () => JSON.stringify([body]) };
+            }
+            return {
+              ok: true,
+              status: 200,
+              text: async () =>
+                JSON.stringify([
+                  {
+                    event_type: 'SOS_ARMED',
+                    payload: { location: { lat: 28.6139, lng: 77.209, accuracy: 12 }, ntfyTopic: 'resqnet-lambda-test' },
+                    created_at: '2026-12-10T01:00:00.000Z'
+                  }
+                ])
+            };
+          }
+
+          if (strUrl.includes('/rest/v1/emergency_contacts')) {
+            return {
+              ok: true,
+              status: 200,
+              text: async () =>
+                JSON.stringify([
+                  { id: 'c1', name: 'Maa', phone: '+919876543211', whatsapp_enabled: true, sms_enabled: true, circle: 1 }
+                ])
+            };
+          }
+
+          if (strUrl.includes('/rest/v1/profiles')) {
+            return {
+              ok: true,
+              status: 200,
+              text: async () => JSON.stringify([{ wake_phrase: 'Check the blue notebook', ntfy_topic: 'resqnet-lambda-test' }])
+            };
+          }
+
+          return { ok: true, status: 200, text: async () => JSON.stringify([]) };
+        }
+
+        return prevFetch(url, init);
+      };
+
+      // Lambda B starts with a completely empty in-memory sessions Map
+      ({ server: lambdaBServer, engine: lambdaBEngine } = await startTestServer({ storePath: null }));
+      const { port } = lambdaBServer.address();
+      const lambdaBUrl = `http://127.0.0.1:${port}`;
+      const authHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer mock-jwt-token'
+      };
+
+      // 1. /api/heartbeat hydrates session from Supabase and persists location update
+      const hbRes = await fetch(`${lambdaBUrl}/api/heartbeat`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ token: sessionToken, location: { lat: 28.6200, lng: 77.2150, accuracy: 8 } })
+      });
+      assert.equal(hbRes.status, 200);
+      const hbData = await hbRes.json();
+      assert.equal(hbData.ok, true);
+      assert.equal(hbData.currentLocation.lat, 28.62);
+
+      // 2. /api/stream on a fresh lambda (simulate by testing another fresh instance)
+      const lambdaC = await startTestServer({ storePath: null });
+      try {
+        const lambdaCUrl = `http://127.0.0.1:${lambdaC.server.address().port}`;
+        const streamRes = await fetch(`${lambdaCUrl}/api/stream`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ token: sessionToken, iv: 'iv-hex', ciphertext: 'cipher-hex', threatScore: 91 })
+        });
+        assert.equal(streamRes.status, 200);
+
+        // 3. /api/simulate-heartbeat-loss on fresh lambda D
+        const lambdaD = await startTestServer({ storePath: null });
+        try {
+          const lambdaDUrl = `http://127.0.0.1:${lambdaD.server.address().port}`;
+          const lossRes = await fetch(`${lambdaDUrl}/api/simulate-heartbeat-loss`, {
+            method: 'POST',
+            headers: authHeaders,
+            body: JSON.stringify({ token: sessionToken, missedCount: 2 })
+          });
+          assert.equal(lossRes.status, 200);
+          const lossData = await lossRes.json();
+          assert.equal(lossData.tier, 'TIER_2_ACTIVE_ESCALATION');
+          assert.equal(sessionState.tier, 'TIER_2_ACTIVE_ESCALATION');
+        } finally {
+          lambdaD.engine.shutdown();
+          await new Promise((r) => lambdaD.server.close(r));
+        }
+      } finally {
+        lambdaC.engine.shutdown();
+        await new Promise((r) => lambdaC.server.close(r));
+      }
+
+      // 4. /api/ble-witness on fresh lambda E using victimTokenHash prefix
+      const lambdaE = await startTestServer({ storePath: null });
+      try {
+        const lambdaEUrl = `http://127.0.0.1:${lambdaE.server.address().port}`;
+        const bleRes = await fetch(`${lambdaEUrl}/api/ble-witness`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            victimTokenHash: sessionToken.slice(0, 16),
+            threatScore: 95,
+            witnessId: 'witness-lambda-e',
+            witnessGps: { lat: 28.621, lng: 77.216 }
+          })
+        });
+        assert.equal(bleRes.status, 200);
+        const bleData = await bleRes.json();
+        assert.equal(bleData.token, sessionToken);
+        assert.equal(bleData.tier, 'TIER_2_ACTIVE_ESCALATION');
+      } finally {
+        lambdaE.engine.shutdown();
+        await new Promise((r) => lambdaE.server.close(r));
+      }
+
+      // 5. /api/escalate and /api/disarm on fresh lambda F
+      const lambdaF = await startTestServer({ storePath: null });
+      try {
+        const lambdaFUrl = `http://127.0.0.1:${lambdaF.server.address().port}`;
+        const escRes = await fetch(`${lambdaFUrl}/api/escalate`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ token: sessionToken, tier: 'TIER_3_CRITICAL', reason: 'CROSS_LAMBDA_ESCALATE' })
+        });
+        assert.equal(escRes.status, 200);
+        const escData = await escRes.json();
+        assert.equal(escData.tier, 'TIER_3_CRITICAL');
+        assert.equal(sessionState.tier, 'TIER_3_CRITICAL');
+
+        const disarmRes = await fetch(`${lambdaFUrl}/api/disarm`, {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({ token: sessionToken, reason: 'CROSS_LAMBDA_DISARM' })
+        });
+        assert.equal(disarmRes.status, 200);
+        const disarmData = await disarmRes.json();
+        assert.equal(disarmData.tier, 'DISARMED');
+        assert.equal(sessionState.status, 'CLOSED');
+        assert.equal(sessionState.tier, 'DISARMED');
+      } finally {
+        lambdaF.engine.shutdown();
+        await new Promise((r) => lambdaF.server.close(r));
+      }
+
+      assert.ok(recordedEvents.some((e) => e.event_type === 'LOCATION_UPDATE'));
+      assert.ok(recordedEvents.some((e) => e.event_type === 'ENCRYPTED_LOCATION_STREAM'));
+      assert.ok(recordedEvents.some((e) => e.event_type === 'HEARTBEAT_LOSS_SIMULATED'));
+      assert.ok(recordedEvents.some((e) => e.event_type === 'BLE_WITNESS_RELAY'));
+      assert.ok(recordedEvents.some((e) => e.event_type === 'SOS_ESCALATED'));
+    } finally {
+      if (lambdaBEngine) lambdaBEngine.shutdown();
+      if (lambdaBServer) await new Promise((r) => lambdaBServer.close(r));
       globalThis.fetch = prevFetch;
       if (prevAllowTestAuth === undefined) delete process.env.ALLOW_INSECURE_TEST_AUTH;
       else process.env.ALLOW_INSECURE_TEST_AUTH = prevAllowTestAuth;

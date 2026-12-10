@@ -59,6 +59,7 @@ class RestQuery {
   update(payload) { this.method='PATCH'; this.payload=payload; return this; }
   delete() { this.method='DELETE'; return this; }
   eq(column,value) { this.filters.push(`${encodeURIComponent(column)}=eq.${encodeURIComponent(String(value))}`); return this; }
+  like(column,value) { this.filters.push(`${encodeURIComponent(column)}=like.${encodeURIComponent(String(value))}`); return this; }
   gt(column,value) { this.filters.push(`${encodeURIComponent(column)}=gt.${encodeURIComponent(String(value))}`); return this; }
   is(column,value) { this.filters.push(`${encodeURIComponent(column)}=is.${value===null?'null':String(value)}`); return this; }
   in(column,values) {
