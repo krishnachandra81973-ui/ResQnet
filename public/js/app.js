@@ -873,11 +873,11 @@ async function triggerSilentArm(source, threatScore, signals) {
     const gps = await getCurrentPositionOrFallback(1500);
     const wakePhrase = $('input-wake-phrase')?.value.trim() || edgeEngine.wakePhrase;
     const contacts = buildContactsPayload();
-    const ntfyTopic = sanitizeNtfyTopicInput($('input-ntfy-topic')?.value || state.ntfyTopic);
+    const ntfyTopic = sanitizeNtfyTopicInput(($('input-ntfy-topic')?.value || state.ntfyTopic || '').trim());
 
     // Trigger Android APK native SIM SMS bridge if running inside WebView
     try {
-      const nativePayload = JSON.stringify({ source, wakePhrase, contacts, location: gps, threatScore });
+      const nativePayload = JSON.stringify({ source, wakePhrase, ntfyTopic, contacts, location: gps, threatScore });
       if (typeof window.ResQnetBridge?.triggerSosNow === 'function') {
         window.ResQnetBridge.triggerSosNow(nativePayload);
       } else if (typeof window.ChaitanyaNative?.triggerSosNow === 'function') {
@@ -1472,13 +1472,77 @@ function hydrateConfigForm(config, { markSaved = false } = {}) {
   updateDashboardOverview();
 }
 
-async function loadConfig() {
-  let localSaved = null;
+function saveConfigToLocalStorage({ wakePhrase, ntfyTopic, contacts } = {}) {
   try {
-    localSaved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || 'null');
+    const cleanContacts = contacts || buildContactsPayload();
+    const circle1Phone = cleanContacts.circle1?.[0]?.phone || '';
+    const circle2Phone = cleanContacts.circle2?.[0]?.phone || '';
+    const additionalContacts = [
+      ...(cleanContacts.circle1 || []).slice(1).map((c) => ({ ...c, circle: 'circle1' })),
+      ...(cleanContacts.circle2 || []).slice(1).map((c) => ({ ...c, circle: 'circle2' })),
+      ...(cleanContacts.additional || []).map((c) => ({ ...c, circle: 'additional' })),
+    ];
+    const cleanPhrase = (
+      wakePhrase ||
+      $('input-wake-phrase')?.value ||
+      edgeEngine.wakePhrase ||
+      'Check the blue notebook'
+    ).trim();
+    const cleanTopic = sanitizeNtfyTopicInput(
+      ntfyTopic ?? $('input-ntfy-topic')?.value ?? state.ntfyTopic ?? ''
+    );
+
+    localStorage.setItem(
+      CONFIG_STORAGE_KEY,
+      JSON.stringify({
+        wakePhrase: cleanPhrase,
+        ntfyTopic: cleanTopic,
+        circle1Phone,
+        circle2Phone,
+        additionalContacts,
+        contacts: cleanContacts,
+      })
+    );
+  } catch {}
+}
+
+function readConfigFromLocalStorage() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return null;
+
+    let contacts = raw.contacts;
+    if (!contacts) {
+      const c1 = [];
+      const c2 = [];
+      const additional = [];
+      const p1 = raw.circle1Phone || raw.circle1 || '';
+      const p2 = raw.circle2Phone || raw.circle2 || '';
+      if (p1) c1.push({ name: 'Circle 1', phone: p1 });
+      if (p2) c2.push({ name: 'Circle 2', phone: p2 });
+      if (Array.isArray(raw.additionalContacts)) {
+        raw.additionalContacts.forEach((c) => {
+          if (!c || !c.phone) return;
+          if (c.circle === 'circle1') c1.push({ name: c.name || '', phone: c.phone });
+          else if (c.circle === 'circle2') c2.push({ name: c.name || '', phone: c.phone });
+          else additional.push({ name: c.name || '', phone: c.phone });
+        });
+      }
+      contacts = { circle1: c1, circle2: c2, additional };
+    }
+
+    return {
+      wakePhrase: raw.wakePhrase || 'Check the blue notebook',
+      ntfyTopic: sanitizeNtfyTopicInput(raw.ntfyTopic || ''),
+      contacts,
+    };
   } catch {
-    localSaved = null;
+    return null;
   }
+}
+
+async function loadConfig() {
+  const localSaved = readConfigFromLocalStorage();
 
   // Always fetch GET /api/config when authenticated so multi-contact state stays synced across reloads/devices
   try {
@@ -1493,52 +1557,42 @@ async function loadConfig() {
       hydrateConfigForm(config, { markSaved: true });
       const payload = buildContactsPayload();
       syncAndroidBridge(config.wakePhrase, payload, undefined, config.ntfyTopic);
-      try {
-        localStorage.setItem(
-          CONFIG_STORAGE_KEY,
-          JSON.stringify({
-            wakePhrase: config.wakePhrase || 'Check the blue notebook',
-            ntfyTopic: config.ntfyTopic || '',
-            contacts: payload,
-          })
-        );
-      } catch {}
+      saveConfigToLocalStorage({
+        wakePhrase: config.wakePhrase || 'Check the blue notebook',
+        ntfyTopic: config.ntfyTopic || '',
+        contacts: payload,
+      });
       return;
     }
 
     if (localSaved) {
-      const normalizedLocal = localSaved.contacts
-        ? localSaved
-        : {
-            wakePhrase: localSaved.wakePhrase || config?.wakePhrase || 'Check the blue notebook',
-            ntfyTopic: localSaved.ntfyTopic || '',
-            contacts: {
-              circle1: localSaved.circle1 ? [{ name: 'Circle 1', phone: localSaved.circle1 }] : [],
-              circle2: localSaved.circle2 ? [{ name: 'Circle 2', phone: localSaved.circle2 }] : [],
-              additional: [],
-            },
-          };
       const localCount =
-        (normalizedLocal.contacts?.circle1?.length || 0) +
-        (normalizedLocal.contacts?.circle2?.length || 0) +
-        (normalizedLocal.contacts?.additional?.length || 0);
+        (localSaved.contacts?.circle1?.length || 0) +
+        (localSaved.contacts?.circle2?.length || 0) +
+        (localSaved.contacts?.additional?.length || 0);
 
-      hydrateConfigForm(normalizedLocal, { markSaved: false });
-      if (localCount > 0 || normalizedLocal.ntfyTopic) {
+      if (localCount > 0 || localSaved.ntfyTopic) {
+        hydrateConfigForm(localSaved, { markSaved: true });
+        syncAndroidBridge(localSaved.wakePhrase, localSaved.contacts, undefined, localSaved.ntfyTopic);
         const res = await apiJson('/api/config', {
           method: 'POST',
           body: JSON.stringify({
-            wakePhrase: normalizedLocal.wakePhrase,
-            ntfyTopic: normalizedLocal.ntfyTopic,
-            contacts: normalizedLocal.contacts,
+            wakePhrase: localSaved.wakePhrase,
+            ntfyTopic: localSaved.ntfyTopic,
+            contacts: localSaved.contacts,
           }),
         }).catch(() => null);
         if (res?.ok && res.config) {
           hydrateConfigForm(res.config, { markSaved: true });
           syncAndroidBridge(res.config.wakePhrase, res.config.contacts, undefined, res.config.ntfyTopic);
+          saveConfigToLocalStorage({
+            wakePhrase: res.config.wakePhrase,
+            ntfyTopic: res.config.ntfyTopic,
+            contacts: res.config.contacts,
+          });
         }
-      } else if (config?.wakePhrase) {
-        hydrateConfigForm(config, { markSaved: false });
+      } else {
+        hydrateConfigForm(config || localSaved, { markSaved: false });
       }
       return;
     }
@@ -1546,19 +1600,12 @@ async function loadConfig() {
     hydrateConfigForm(config, { markSaved: false });
   } catch (_) {
     if (localSaved) {
-      const normalizedLocal = localSaved.contacts
-        ? localSaved
-        : {
-            wakePhrase: localSaved.wakePhrase || 'Check the blue notebook',
-            ntfyTopic: localSaved.ntfyTopic || '',
-            contacts: {
-              circle1: localSaved.circle1 ? [{ name: 'Circle 1', phone: localSaved.circle1 }] : [],
-              circle2: localSaved.circle2 ? [{ name: 'Circle 2', phone: localSaved.circle2 }] : [],
-              additional: [],
-            },
-          };
-      hydrateConfigForm(normalizedLocal, { markSaved: false });
-      syncAndroidBridge(normalizedLocal.wakePhrase, normalizedLocal.contacts, undefined, normalizedLocal.ntfyTopic);
+      const localCount =
+        (localSaved.contacts?.circle1?.length || 0) +
+        (localSaved.contacts?.circle2?.length || 0) +
+        (localSaved.contacts?.additional?.length || 0);
+      hydrateConfigForm(localSaved, { markSaved: localCount > 0 || Boolean(localSaved.ntfyTopic) });
+      syncAndroidBridge(localSaved.wakePhrase, localSaved.contacts, undefined, localSaved.ntfyTopic);
     }
   }
 }
@@ -1738,6 +1785,7 @@ function bindEvents() {
       }
 
       edgeEngine.setWakePhrase(wakePhrase);
+      saveConfigToLocalStorage({ wakePhrase, ntfyTopic, contacts: contactsPayload });
 
       const res = await apiJson('/api/config', {
         method: 'POST',
@@ -1755,16 +1803,11 @@ function bindEvents() {
         undefined,
         savedConfig.ntfyTopic ?? ntfyTopic
       );
-      try {
-        localStorage.setItem(
-          CONFIG_STORAGE_KEY,
-          JSON.stringify({
-            wakePhrase: savedConfig.wakePhrase || wakePhrase,
-            ntfyTopic: savedConfig.ntfyTopic ?? ntfyTopic,
-            contacts: savedConfig.contacts || contactsPayload,
-          })
-        );
-      } catch {}
+      saveConfigToLocalStorage({
+        wakePhrase: savedConfig.wakePhrase || wakePhrase,
+        ntfyTopic: savedConfig.ntfyTopic ?? ntfyTopic,
+        contacts: savedConfig.contacts || contactsPayload,
+      });
 
       markPersistedContactTicks(savedConfig.contacts || contactsPayload);
 
@@ -2533,6 +2576,11 @@ if (trackToken) {
 } else {
   if (!savedAccount) {
     switchTab('welcome');
+  } else {
+    const localBootConfig = readConfigFromLocalStorage();
+    if (localBootConfig) {
+      hydrateConfigForm(localBootConfig, { markSaved: true });
+    }
   }
   apiJson('/api/auth/me').then(async ({ user }) => {
     const account = { name: user.name || savedAccount?.name || 'Account', phone: user.phone || savedAccount?.phone || '' };
