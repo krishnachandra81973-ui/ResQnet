@@ -1025,7 +1025,7 @@ function stopLogsPolling() {
   }
 }
 
-function handleSessionDisarmed() {
+function handleSessionDisarmed({ stopTestSiren = false } = {}) {
   state.isArmed = false;
   stopVictimBackgroundLoops();
   stopLogsPolling();
@@ -1033,7 +1033,9 @@ function handleSessionDisarmed() {
     clearInterval(state.trackPollTimer);
     state.trackPollTimer = null;
   }
-  sirenAlarm.stop();
+  if (stopTestSiren || !sirenAlarm.isTestMode) {
+    sirenAlarm.stop();
+  }
   updateDashboardOverview();
 }
 
@@ -1221,7 +1223,9 @@ function updateTierUI(tier) {
 
   const upperTier = String(tier || '').toUpperCase();
   if (upperTier === 'DISARMED' || upperTier === 'CLOSED' || upperTier === 'IDLE') {
-    sirenAlarm.stop();
+    if (!sirenAlarm.isTestMode) {
+      sirenAlarm.stop();
+    }
     return;
   }
 
@@ -2050,7 +2054,7 @@ function bindEvents() {
         method: 'POST',
         body: JSON.stringify({ token: state.token }),
       });
-      handleSessionDisarmed();
+      handleSessionDisarmed({ stopTestSiren: true });
       await refreshLogsAndRender(state.token);
     } catch (err) {
       showLiveError(err?.message || 'Disarm request failed.');
