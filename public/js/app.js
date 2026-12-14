@@ -233,7 +233,8 @@ async function apiJson(url, options = {}) {
 // ==================== REAL GPS WATCHER & PERSISTENCE ====================
 function loadSavedGps() {
   try {
-    const raw = JSON.parse(localStorage.getItem(GPS_STORAGE_KEY) || 'null');
+    localStorage.removeItem(GPS_STORAGE_KEY);
+    const raw = JSON.parse(sessionStorage.getItem(GPS_STORAGE_KEY) || 'null');
     if (raw && typeof raw.lat === 'number' && typeof raw.lng === 'number') {
       state.lastRealGps = raw;
       updateGpsReadouts(raw);
@@ -245,7 +246,8 @@ function saveRealGps(gps) {
   state.lastRealGps = gps;
   state.latestPosition = gps;
   try {
-    localStorage.setItem(GPS_STORAGE_KEY, JSON.stringify(gps));
+    sessionStorage.setItem(GPS_STORAGE_KEY, JSON.stringify(gps));
+    localStorage.removeItem(GPS_STORAGE_KEY);
   } catch {}
   updateGpsReadouts(gps);
 }
@@ -2182,6 +2184,8 @@ function init3DScrollAndAccount() {
   $('btn-logout')?.addEventListener('click', async () => {
     await apiJson('/api/auth/logout', { method: 'POST' }).catch(() => {});
     localStorage.removeItem(ACCOUNT_STORAGE_KEY);
+    localStorage.removeItem(GPS_STORAGE_KEY);
+    sessionStorage.removeItem(GPS_STORAGE_KEY);
     state.guardianMonitorActive = false;
     state.isArmed = false;
     state.userStoppedVoiceShield = false;
