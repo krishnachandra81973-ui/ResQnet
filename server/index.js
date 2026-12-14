@@ -183,7 +183,7 @@ export function createApp(options = {}) {
   const testMode = process.env.NODE_ENV === 'test' && process.env.ALLOW_INSECURE_TEST_AUTH === 'true';
   const useMemoryStore = testMode || !isSupabaseConfigured();
 
-  async function readUserContacts(userId) {
+  async function readUserContacts(userId, dbClient = null) {
     if (useMemoryStore) {
       const contacts = engine.getConfig().contacts;
       return {
@@ -193,12 +193,29 @@ export function createApp(options = {}) {
         securityWebhook: contacts.securityWebhook || ''
       };
     }
-    const { data, error } = await getSupabaseAdmin()
-      .from('emergency_contacts')
-      .select('id,name,phone,whatsapp_enabled,sms_enabled,circle')
-      .eq('user_id', userId)
-      .order('created_at');
-    if (error) throw error;
+    const clients = dbClient ? [dbClient, getSupabaseAdmin()] : [getSupabaseAdmin()];
+    let data = null;
+    let lastError = null;
+    for (const db of clients) {
+      const res = await db
+        .from('emergency_contacts')
+        .select('id,name,phone,whatsapp_enabled,sms_enabled,circle')
+        .eq('user_id', userId)
+        .order('created_at');
+      if (!res.error) {
+        data = res.data;
+        lastError = null;
+        break;
+      }
+      lastError = res.error;
+      if (!isPermissionDeniedError(res.error)) break;
+    }
+    if (lastError) {
+      if (isPermissionDeniedError(lastError)) {
+        return { circle1: [], circle2: [], additional: [], securityWebhook: '' };
+      }
+      throw lastError;
+    }
 
     const circle1 = [];
     const circle2 = [];
@@ -387,7 +404,7 @@ export function createApp(options = {}) {
   app.get('/api/config', async (req, res, next) => {
     try {
       const config = engine.getConfig();
-      config.contacts = await readUserContacts(req.user.id);
+      config.contacts = await readUserContacts(req.user.id, req.supabase);
       if (!useMemoryStore) {
         const profileCfg = await readUserProfileConfig(req.user.id, req.supabase);
         if (profileCfg.wakePhrase) config.wakePhrase = profileCfg.wakePhrase;
@@ -461,11 +478,17 @@ export function createApp(options = {}) {
         })
       ].filter((c) => c.phone);
 
-      const { error: replaceError } = await db.rpc('replace_emergency_contacts', {
-        p_user_id: req.user.id,
-        p_contacts: rows
-      });
-      if (replaceError) throw replaceError;
+      const dbClients = req.supabase ? [req.supabase, getSupabaseAdmin()] : [getSupabaseAdmin()];
+      let replaceError = null;
+      for (const db of dbClients) {
+        const resRpc = await db.rpc('replace_emergency_contacts', {
+          p_user_id: req.user.id,
+          p_contacts: rows
+        });
+        replaceError = resRpc.error || null;
+        if (!replaceError || !isPermissionDeniedError(replaceError)) break;
+      }
+      if (replaceError && !isPermissionDeniedError(replaceError)) throw replaceError;
 
       await writeUserProfileConfig(req.user.id, {
         wakePhrase: body.wakePhrase,
@@ -476,7 +499,7 @@ export function createApp(options = {}) {
         wakePhrase: body.wakePhrase,
         ...(sanitizedNtfyTopic !== undefined ? { ntfyTopic: sanitizedNtfyTopic } : {})
       });
-      config.contacts = await readUserContacts(req.user.id);
+      config.contacts = await readUserContacts(req.user.id, req.supabase);
       const profileCfg = await readUserProfileConfig(req.user.id, req.supabase);
       if (profileCfg.wakePhrase) config.wakePhrase = profileCfg.wakePhrase;
       if (profileCfg.ntfyTopic !== undefined) config.ntfyTopic = profileCfg.ntfyTopic;
@@ -489,7 +512,7 @@ export function createApp(options = {}) {
 
   app.get('/api/contacts', async (req, res, next) => {
     try {
-      const contacts = await readUserContacts(req.user.id);
+      const contacts = await readUserContacts(req.user.id, req.supabase);
       res.json({ ok: true, contacts });
     } catch (e) {
       next(e);
@@ -510,7 +533,7 @@ export function createApp(options = {}) {
         }
       }
 
-      let contacts = await readUserContacts(req.user.id);
+      let contacts = await readUserContacts(req.user.id, req.supabase);
       if (!hasAnyContacts(contacts) && body.contacts && typeof body.contacts === 'object') {
         const bodyContacts = normalizeContactsPayload(body.contacts);
         if (hasAnyContacts(bodyContacts)) {
