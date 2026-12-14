@@ -69,12 +69,6 @@ jobs:
             git push origin main
           fi
 
-      - name: Upload APK Workflow Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ResQnet-Android-APK
-          path: android-service/app/build/outputs/apk/debug/app-debug.apk
-
       - name: Publish Latest GitHub Release
         uses: softprops/action-gh-release@v2
         with:
