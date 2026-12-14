@@ -1295,4 +1295,77 @@ describe('ResQnet Backend API Lifecycle', () => {
       else process.env.SUPABASE_ANON_KEY = prevAnonKey;
     }
   });
+
+  it('Security: seals otpToken with AES-256-GCM + hashed OTP, rejects wrong OTP, and emits security headers', async () => {
+    const prevAllowTestAuth = process.env.ALLOW_INSECURE_TEST_AUTH;
+    const prevUrl = process.env.SUPABASE_URL;
+    const prevServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const prevAnonKey = process.env.SUPABASE_ANON_KEY;
+    let srv;
+    let eng;
+    try {
+      process.env.ALLOW_INSECURE_TEST_AUTH = 'false';
+      delete process.env.SUPABASE_URL;
+      delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      delete process.env.SUPABASE_ANON_KEY;
+
+      const built = createApp({
+        publicBaseUrl: 'https://resqnet-safety.vercel.app',
+        ntfyEnabled: false
+      });
+      eng = built.engine;
+      srv = built.app.listen(0);
+      await new Promise((r) => srv.once('listening', r));
+      const { port } = srv.address();
+      const base = `http://127.0.0.1:${port}`;
+
+      const healthRes = await fetch(`${base}/api/health`);
+      assert.equal(healthRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(healthRes.headers.get('x-frame-options'), 'DENY');
+      assert.equal(healthRes.headers.get('referrer-policy'), 'no-referrer');
+
+      const regRes = await fetch(`${base}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Test Security User',
+          phone: '+919876540001',
+          password: 'SuperSecretPassword!1'
+        })
+      });
+      assert.equal(regRes.status, 201);
+
+      const forgotRes = await fetch(`${base}/api/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: '+919876540001' })
+      });
+      const forgotData = await forgotRes.json();
+      assert.equal(forgotRes.status, 200);
+      assert.ok(String(forgotData.otpToken || '').startsWith('v1.'), 'Expected AES-256-GCM sealed v1 token');
+      const parts = forgotData.otpToken.split('.');
+      assert.equal(parts.length, 4);
+      const decodedSegments = parts.map((p) => Buffer.from(p, 'base64url').toString('utf8')).join(' ');
+      assert.ok(!decodedSegments.includes('"otp"'), 'otpToken must never leak plaintext otp');
+      assert.ok(!decodedSegments.includes('SuperSecretPassword'), 'otpToken must never leak password');
+
+      const wrongReset = await fetch(`${base}/api/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ otpToken: forgotData.otpToken, otp: '000000', newPassword: 'NewPassword123' })
+      });
+      assert.equal(wrongReset.status, 400);
+    } finally {
+      if (eng) eng.shutdown();
+      if (srv) await new Promise((r) => srv.close(r));
+      if (prevAllowTestAuth === undefined) delete process.env.ALLOW_INSECURE_TEST_AUTH;
+      else process.env.ALLOW_INSECURE_TEST_AUTH = prevAllowTestAuth;
+      if (prevUrl === undefined) delete process.env.SUPABASE_URL;
+      else process.env.SUPABASE_URL = prevUrl;
+      if (prevServiceKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+      else process.env.SUPABASE_SERVICE_ROLE_KEY = prevServiceKey;
+      if (prevAnonKey === undefined) delete process.env.SUPABASE_ANON_KEY;
+      else process.env.SUPABASE_ANON_KEY = prevAnonKey;
+    }
+  });
 });

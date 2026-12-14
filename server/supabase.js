@@ -1,7 +1,23 @@
 import crypto from 'node:crypto';
 
 const restError = (message, statusCode = 500) => Object.assign(new Error(message), { statusCode });
-const FALLBACK_SESSION_SECRET = () => process.env.SESSION_SECRET || 'resqnet-fallback-session-secret';
+const EPHEMERAL_RUNTIME_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function getServerSigningSecret() {
+  return (
+    process.env.SESSION_SECRET ||
+    [
+      process.env.SUPABASE_SERVICE_ROLE_KEY,
+      process.env.GMAIL_APP_PASSWORD,
+      process.env.SUPABASE_ANON_KEY
+    ]
+      .filter(Boolean)
+      .join(':') ||
+    EPHEMERAL_RUNTIME_SECRET
+  );
+}
+
+const FALLBACK_SESSION_SECRET = () => getServerSigningSecret();
 
 export function isSupabaseConfigured() {
   return Boolean(

@@ -125,6 +125,11 @@ export function createApp(options = {}) {
 
   app.use(express.json({ limit: '1mb' }));
   app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), payment=(), usb=()');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
     const allowed = (process.env.ALLOWED_ORIGINS || '').split(',').map((x) => x.trim()).filter(Boolean);
     const origin = req.headers.origin;
     if (origin && allowed.includes(origin)) { res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Access-Control-Allow-Credentials', 'true'); }

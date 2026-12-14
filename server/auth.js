@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import nodemailer from 'nodemailer';
 import {
+  getServerSigningSecret,
   getSupabaseAnonConfig,
   getSupabaseAdmin,
   isSupabaseConfigured,
@@ -111,27 +112,56 @@ function isGmailOtpConfigured() {
   return Boolean(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD);
 }
 
-function getOtpSecret() {
-  return process.env.SESSION_SECRET || 'resqnet-fallback-session-secret';
+function getOtpKey() {
+  return crypto.createHash('sha256').update(getServerSigningSecret()).digest();
+}
+
+function hashOtpCode(otp) {
+  return crypto.createHmac('sha256', getOtpKey()).update(String(otp || '')).digest('base64url');
+}
+
+function verifyOtpCode(challenge, enteredOtp) {
+  const expected = String(challenge?.otpHash || '');
+  if (!expected || !enteredOtp) return false;
+  const actual = hashOtpCode(enteredOtp);
+  const expBuf = Buffer.from(expected, 'utf8');
+  const actBuf = Buffer.from(actual, 'utf8');
+  return expBuf.length === actBuf.length && crypto.timingSafeEqual(expBuf, actBuf);
 }
 
 function signEmailOtpChallenge(payload) {
-  const data = { ...payload, exp: Date.now() + 10 * 60 * 1000 };
-  const encoded = Buffer.from(JSON.stringify(data)).toString('base64url');
-  const sig = crypto.createHmac('sha256', getOtpSecret()).update(encoded).digest('base64url');
-  return `${encoded}.${sig}`;
+  const { otp, ...rest } = payload || {};
+  const data = {
+    ...rest,
+    ...(otp ? { otpHash: hashOtpCode(otp) } : {}),
+    exp: Date.now() + 10 * 60 * 1000
+  };
+  const key = getOtpKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const plaintext = Buffer.from(JSON.stringify(data), 'utf8');
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1.${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
 }
 
 function verifyEmailOtpChallenge(token) {
-  const [encoded, sig] = String(token || '').split('.');
-  if (!encoded || !sig) return null;
-  const expected = crypto.createHmac('sha256', getOtpSecret()).update(encoded).digest('base64url');
-  if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+  const parts = String(token || '').split('.');
+  if (parts.length !== 4 || parts[0] !== 'v1') return null;
+  try {
+    const iv = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const encrypted = Buffer.from(parts[3], 'base64url');
+    if (iv.length !== 12 || tag.length !== 16) return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getOtpKey(), iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]);
+    const data = JSON.parse(decrypted.toString('utf8'));
+    if (!data || Date.now() > Number(data.exp || 0)) return null;
+    return data;
+  } catch {
     return null;
   }
-  const data = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
-  if (!data || Date.now() > Number(data.exp || 0)) return null;
-  return data;
 }
 
 let cachedMailTransporter = null;
@@ -316,7 +346,7 @@ router.post('/verify-email', async (req, res, next) => {
     const { otpToken, otp, code } = req.body || {};
     const entered = String(otp || code || '').trim();
     const challenge = verifyEmailOtpChallenge(otpToken);
-    if (!challenge || !entered || entered !== challenge.otp) {
+    if (!challenge || !verifyOtpCode(challenge, entered)) {
       return res.status(400).json({ ok: false, error: 'Invalid or expired Gmail OTP code.' });
     }
     if (isSupabaseConfigured() && challenge.password) {
@@ -547,6 +577,9 @@ router.post('/forgot-password', async (req, res, next) => {
       resolvedPhone = found.phone || e164Phone;
     }
 
+    if (!isGmailOtpConfigured() && process.env.NODE_ENV !== 'test') {
+      return res.status(503).json({ ok: false, error: 'Gmail OTP service is not configured on this server.' });
+    }
     const otp = String(crypto.randomInt(100000, 1000000));
     const otpToken = signEmailOtpChallenge({
       purpose: 'reset',
@@ -575,7 +608,7 @@ router.post('/reset-password', async (req, res, next) => {
       return res.status(400).json({ ok: false, error: 'Password must be at least 6 characters.' });
     }
     const challenge = verifyEmailOtpChallenge(otpToken);
-    if (!challenge || challenge.purpose !== 'reset' || !entered || entered !== challenge.otp) {
+    if (!challenge || challenge.purpose !== 'reset' || !verifyOtpCode(challenge, entered)) {
       return res.status(400).json({ ok: false, error: 'Invalid or expired Gmail OTP code.' });
     }
 
